@@ -13,12 +13,15 @@ const MAX_PAGES = 20;
 export function useInvoicesInfinite(businessId: string) {
   return useInfiniteQuery({
     queryKey: ["invoices", "infinite", businessId],
-    queryFn: ({ pageParam }) =>
-      listInvoices({
-        businessId,
-        limit: PAGE_LIMIT,
-        cursor: pageParam ?? undefined,
-      }),
+    queryFn: ({ pageParam, signal }) =>
+      listInvoices(
+        {
+          businessId,
+          limit: PAGE_LIMIT,
+          cursor: pageParam ?? undefined,
+        },
+        { signal },
+      ),
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage, allPages) =>
       allPages.length >= MAX_PAGES ? undefined : lastPage.pagination.nextCursor,
@@ -30,7 +33,8 @@ export function useInvoicesInfinite(businessId: string) {
 export function useCustomerOverdueInvoices(businessId: string, customerId: string) {
   return useQuery({
     queryKey: ["invoices", "overdue", businessId, customerId],
-    queryFn: () => listInvoices({ businessId, customerId, status: "overdue", limit: 100 }),
+    queryFn: ({ signal }) =>
+      listInvoices({ businessId, customerId, status: "overdue", limit: 100 }, { signal }),
     enabled: Boolean(businessId && customerId),
     staleTime: 30_000,
   });

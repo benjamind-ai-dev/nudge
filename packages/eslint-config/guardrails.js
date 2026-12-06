@@ -155,6 +155,15 @@ const noWindowFetch = {
   selector: "MemberExpression[object.name=/^(window|globalThis|self)$/][property.name='fetch']",
   message: NO_FETCH_MESSAGE,
 };
+// A queryFn must take TanStack's context so it can forward `signal` (abort on
+// unmount / key change). A bare `() =>` or a passed function reference can't.
+const noQueryFnWithoutSignal = {
+  selector:
+    "Property[key.name='queryFn'][value.type=/^(Identifier|MemberExpression)$/], Property[key.name='queryFn'][value.params.length=0]",
+  message:
+    "queryFn must forward TanStack's abort signal: `queryFn: ({ signal }) => getX(..., { signal })` (frontend.react.rule.md).",
+};
+const webSyntax = [noDefaultExport, noReactUseContext, noLocalStorage, noWindowFetch];
 
 // ---------- layers -> rule sets ----------
 // Flat config does not merge options of the same rule across objects (the later one
@@ -209,13 +218,7 @@ const webLayers = [
     rules: {
       "no-console": ["error"],
       "no-restricted-imports": ["error", webImports],
-      "no-restricted-syntax": [
-        "error",
-        noDefaultExport,
-        noReactUseContext,
-        noLocalStorage,
-        noWindowFetch,
-      ],
+      "no-restricted-syntax": ["error", ...webSyntax],
       "no-restricted-globals": [
         "error",
         { name: "localStorage", message: noLocalStorage.message },
@@ -229,6 +232,14 @@ const webLayers = [
     ignores: [...WEB_QUERY_LAYER, ...SPEC],
     rules: {
       "no-restricted-imports": ["error", webOutsideQueriesImports],
+    },
+  },
+  {
+    name: "queries",
+    files: ["**/src/queries/**/*.{ts,tsx}"],
+    ignores: SPEC,
+    rules: {
+      "no-restricted-syntax": ["error", ...webSyntax, noQueryFnWithoutSignal],
     },
   },
   {
@@ -250,6 +261,7 @@ function effectiveRules(layers, relFile) {
     if (layer.name === "application" && (!/\/modules\/[^/]+\/application\//.test(relFile) || isSpec)) continue;
     if (layer.name === "domain" && (!/\/modules\/[^/]+\/domain\//.test(relFile) || isSpec)) continue;
     if (layer.name === "outside-queries" && (isSpec || /(^|\/)src\/(queries|api)\/|(^|\/)src\/main\.tsx$/.test(relFile))) continue;
+    if (layer.name === "queries" && (isSpec || !/(^|\/)src\/queries\//.test(relFile))) continue;
     if (layer.name === "api-client" && !/(^|\/)src\/api\/client(\.test)?\.ts$/.test(relFile)) continue;
     Object.assign(out, layer.rules);
   }

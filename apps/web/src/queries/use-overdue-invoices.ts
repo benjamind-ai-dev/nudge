@@ -12,14 +12,17 @@ import { listInvoices, startFollowUp, type StartFollowUpBody } from "../api/invo
 export function useOverdueInvoices(businessId: string) {
   return useQuery({
     queryKey: ["invoices", "overdue", businessId],
-    queryFn: () =>
-      listInvoices({
-        businessId,
-        status: "overdue",
-        sortBy: "amount_cents",
-        sortOrder: "desc",
-        limit: 100,
-      }),
+    queryFn: ({ signal }) =>
+      listInvoices(
+        {
+          businessId,
+          status: "overdue",
+          sortBy: "amount_cents",
+          sortOrder: "desc",
+          limit: 100,
+        },
+        { signal },
+      ),
     enabled: Boolean(businessId),
     staleTime: 30_000,
   });

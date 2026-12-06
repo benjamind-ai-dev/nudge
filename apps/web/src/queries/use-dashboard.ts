@@ -17,7 +17,7 @@ export const dashboardKeys = {
 export function useDashboardSummary(businessId: string) {
   return useQuery({
     queryKey: dashboardKeys.summary(businessId),
-    queryFn: () => getDashboardSummary(businessId).then((r) => r.data),
+    queryFn: ({ signal }) => getDashboardSummary(businessId, { signal }).then((r) => r.data),
     enabled: Boolean(businessId),
     staleTime: 30_000,
   });
@@ -26,7 +26,7 @@ export function useDashboardSummary(businessId: string) {
 export function useNeedsAttention(businessId: string, limit = 10) {
   return useQuery({
     queryKey: dashboardKeys.needsAttention(businessId, limit),
-    queryFn: () => listNeedsAttention({ businessId, limit }).then((r) => r.data),
+    queryFn: ({ signal }) => listNeedsAttention({ businessId, limit }, { signal }).then((r) => r.data),
     enabled: Boolean(businessId),
     staleTime: 30_000,
   });
@@ -35,7 +35,7 @@ export function useNeedsAttention(businessId: string, limit = 10) {
 export function useRecentWins(businessId: string, limit = 5) {
   return useQuery({
     queryKey: dashboardKeys.recentWins(businessId, limit),
-    queryFn: () => listRecentWins({ businessId, limit }).then((r) => r.data),
+    queryFn: ({ signal }) => listRecentWins({ businessId, limit }, { signal }).then((r) => r.data),
     enabled: Boolean(businessId),
     staleTime: 30_000,
   });

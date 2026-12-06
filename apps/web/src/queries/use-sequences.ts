@@ -18,7 +18,7 @@ import {
 export function useSequences(businessId: string) {
   return useQuery<{ data: SequenceSummary[] }>({
     queryKey: ["sequences", businessId],
-    queryFn: () => getSequences(businessId),
+    queryFn: ({ signal }) => getSequences(businessId, { signal }),
     enabled: Boolean(businessId),
     staleTime: 30_000,
   });
@@ -27,7 +27,7 @@ export function useSequences(businessId: string) {
 export function useSequence(id: string, businessId: string) {
   return useQuery({
     queryKey: ["sequences", businessId, id],
-    queryFn: () => getSequence(id, businessId),
+    queryFn: ({ signal }) => getSequence(id, businessId, { signal }),
     enabled: Boolean(id) && Boolean(businessId),
     staleTime: 30_000,
   });

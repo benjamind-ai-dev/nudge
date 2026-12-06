@@ -10,7 +10,7 @@ import {
 export function useBusinesses() {
   return useQuery({
     queryKey: ["businesses"],
-    queryFn: () => listBusinesses().then((r) => r.data),
+    queryFn: ({ signal }) => listBusinesses({ signal }).then((r) => r.data),
   });
 }
 
