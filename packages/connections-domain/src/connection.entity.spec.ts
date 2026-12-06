@@ -66,7 +66,11 @@ describe("Connection entity", () => {
 
     it("throws EncryptionError on tampered ciphertext", () => {
       const created = Connection.create(baseProps, KEY);
-      const tampered = created.encryptedAccessToken.replace(/[0-9a-f]$/, "0");
+      // Always change the last hex char (replacing with a fixed "0" was a no-op 1 in 16 runs).
+      const original = created.encryptedAccessToken;
+      const lastChar = original.slice(-1);
+      const tampered = original.slice(0, -1) + (lastChar === "0" ? "1" : "0");
+      expect(tampered).not.toEqual(original);
 
       expect(() =>
         Connection.fromPersistence(

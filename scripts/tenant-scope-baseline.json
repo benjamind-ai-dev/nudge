@@ -1,0 +1,15 @@
+{
+  "apps/api/src/modules/connections-common/infrastructure/prisma-connection.repository.ts": 5,
+  "apps/api/src/modules/customers/infrastructure/prisma-customer.repository.ts": 2,
+  "apps/api/src/modules/dev/infrastructure/prisma-dev-message-reply.repository.ts": 1,
+  "apps/api/src/modules/invoices/infrastructure/prisma-invoice.repository.ts": 2,
+  "apps/api/src/modules/messages/infrastructure/prisma-message.repository.ts": 2,
+  "apps/api/src/modules/quickbooks-webhook/infrastructure/prisma-connection-by-realm.repository.ts": 1,
+  "apps/api/src/modules/sequences/infrastructure/prisma-sequence.repository.ts": 3,
+  "apps/api/src/modules/xero-webhook/infrastructure/prisma-xero-connection-lookup.repository.ts": 1,
+  "apps/worker/src/modules/invoice-sync/infrastructure/prisma-invoice.repository.ts": 4,
+  "apps/worker/src/modules/invoice-sync/infrastructure/prisma-sync-connection.reader.ts": 1,
+  "apps/worker/src/modules/resend-events/infrastructure/resend-events-message.repository.ts": 2,
+  "apps/worker/src/modules/token-refresh/infrastructure/prisma-connection.repository.ts": 4,
+  "apps/worker/src/modules/weekly-summary/infrastructure/prisma-weekly-summary.repository.ts": 1
+}

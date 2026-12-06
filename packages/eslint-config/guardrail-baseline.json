@@ -1,0 +1,41 @@
+{
+  "apps/api/src/modules/business/application/trigger-manual-sync.use-case.ts": [
+    "no-restricted-imports"
+  ],
+  "apps/api/src/modules/connections-common/domain/oauth-state.service.ts": [
+    "no-restricted-imports"
+  ],
+  "apps/api/src/modules/dev/application/trigger-ai-draft.use-case.ts": [
+    "no-restricted-imports"
+  ],
+  "apps/api/src/modules/quickbooks-oauth/domain/quickbooks-oauth.provider.ts": [
+    "no-restricted-imports"
+  ],
+  "apps/api/src/modules/xero-oauth/domain/xero-oauth.provider.ts": [
+    "no-restricted-imports"
+  ],
+  "apps/web/src/App.tsx": [
+    "no-restricted-syntax"
+  ],
+  "apps/worker/src/main.worker.ts": [
+    "no-console"
+  ],
+  "apps/worker/src/modules/ai-draft/infrastructure/processors/ai-draft.processor.spec.ts": [
+    "no-restricted-imports"
+  ],
+  "apps/worker/src/modules/ai-draft/infrastructure/processors/ai-draft.processor.ts": [
+    "no-restricted-imports"
+  ],
+  "apps/worker/src/modules/invoice-sync/application/sync-single-invoice.use-case.ts": [
+    "no-restricted-imports"
+  ],
+  "apps/worker/src/modules/invoice-sync/infrastructure/xero-invoice-sync.provider.ts": [
+    "no-restricted-syntax"
+  ],
+  "apps/worker/src/modules/weekly-summary/application/generate-weekly-summary.use-case.ts": [
+    "no-restricted-imports"
+  ],
+  "apps/worker/src/modules/xero-webhook-sync/application/sync-single-xero-invoice.use-case.ts": [
+    "no-restricted-imports"
+  ]
+}

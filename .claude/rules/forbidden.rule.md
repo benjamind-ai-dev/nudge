@@ -32,6 +32,6 @@ These will be rejected in code review. Do not use them.
 ## Code Style
 
 - No default exports — use named exports everywhere
-- No relative imports that go up more than 2 levels (`../../..`) — restructure or use path aliases
+- No relative imports that go up more than 3 levels (`../../../..`) — restructure or use path aliases (`modules/<m>/<layer>/` → `../../../common/` is the normal reach)
 - No commented-out code committed to main
 - No `console.log` in committed code — use the logger service

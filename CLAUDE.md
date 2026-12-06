@@ -82,6 +82,31 @@ Detailed coding rules are in `.claude/rules/` and are loaded automatically:
 - `testing.rule.md` — Test frameworks, conventions, what to test where
 - `pr-size.rule.md` — Per-PR file cap (≤16 target, ≤20 hard) and Part-N split process
 
+## How we verify work (enforced)
+
+Building is cheap; proving it works is the job. These are enforced by tooling, not goodwill.
+
+**1. Done means proven.** A task is done only when you show evidence, not when the code looks right. A Stop hook (`.claude/hooks/verify-on-stop.sh`) runs lint, typecheck, tests and the tenant-scope check on every package you changed, and blocks you from finishing if they fail. Never weaken, skip or delete a check to get past it. If a failure is unrelated to your change (docker down, DB behind migrations, a known flaky test), say so explicitly.
+
+**2. Use it like a user.** Passing tests is not the proof. Before saying done, exercise the change the way a customer would and show the output:
+- API change: call the real endpoint on the running local API and show the response.
+- Worker/job change: enqueue one real job locally and show what came out (DB row, log line). Never against real customers' data.
+- Web change: open the page with Playwright MCP, click through the flow, show a screenshot.
+- Money: compare every amount to hand-computed cents.
+
+**3. The builder doesn't grade.** For anything non-trivial, finish with a review from a fresh context (`/code-review`) that never saw how the code was written, and report what it found.
+
+**4. One-way doors need a human.** Sending (Resend email, Twilio SMS), charging (Stripe), deleting, migrating a shared DB (`db:deploy`, `db:push`, `migrate reset`), pushing, and deploying (Vercel, Railway) cannot be undone. These commands require approval in `.claude/settings.json`; never route around that (e.g. via a script). Code that sends or charges must be exercised against test/sandbox keys only.
+
+**5. Every correction becomes a check.** When the user corrects you on something that could happen again, don't just add a line to a rules file: propose a check that fails automatically (a lint rule in `packages/eslint-config/guardrails.js`, a test, or a script in `scripts/`), and build it.
+
+### Guardrails
+
+- `packages/eslint-config/guardrails.js` turns the rules in `.claude/rules/` into lint errors: onion layers (`domain/` pure, `application/` never imports `infrastructure/` or Prisma), forbidden libraries, no default exports, no `process.env` outside config, no `console`, no cross-app imports.
+- `scripts/check-tenant-scope.mjs` fails any Prisma read/update/delete on a tenant model whose `where` lacks `businessId`. A legitimately cross-tenant query needs `// tenant-scope: <reason>` on the line above.
+- Existing violations are grandfathered in `guardrail-baseline.json` / `tenant-scope-baseline.json`. These lists may only shrink: never add entries by hand. After fixing one, run `pnpm guardrails:baseline` to prune it.
+- `pnpm verify` runs everything CI runs.
+
 ## Deferred Frontend Work
 
 Some frontend work is designed and wanted but **blocked** because the page it belongs to doesn't exist yet (e.g. the Settings page). It's tracked in `docs/frontend-deferred/NOTES.md`.
