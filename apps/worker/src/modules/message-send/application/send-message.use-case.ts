@@ -375,9 +375,23 @@ export class SendMessageUseCase {
       // Only a definite rejection (nothing was sent) is safe to resend; any
       // other error may have delivered the email and keeps the normal retry path.
       if (!document.file || !(err instanceof EmailRejectedError)) throw err;
-      sendResult = await this.emailService.send(email);
       attachment = { ...attachment, status: "failed", reason: "resend_rejected", bytes: null };
       attachmentChanged = true;
+      try {
+        sendResult = await this.emailService.send(email);
+      } catch (fallbackErr) {
+        // Nothing was delivered: record it as failed rather than leaving a
+        // 'queued' row that makes every retry skip as a duplicate.
+        await this.repo.updateMessageStatus({
+          id: messageId,
+          businessId: run.businessId,
+          status: "failed",
+          externalMessageId: null,
+          sentAt: null,
+          attachment,
+        });
+        throw fallbackErr;
+      }
     }
 
     await this.repo.updateMessageStatus({

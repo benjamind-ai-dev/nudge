@@ -9,7 +9,9 @@ import {
 } from "../domain/email.service";
 import { Env } from "../../../common/config/env.schema";
 
-const DEFINITE_REJECTIONS: ReadonlySet<string> = new Set(["invalid_attachment", "validation_error"]);
+// Only attachment rejections: `validation_error` also covers bad from/to
+// addresses and unverified domains, which a resend without the PDF can't fix.
+const DEFINITE_REJECTIONS: ReadonlySet<string> = new Set(["invalid_attachment"]);
 
 @Injectable()
 export class ResendEmailService implements EmailService {

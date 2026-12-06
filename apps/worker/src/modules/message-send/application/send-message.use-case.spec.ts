@@ -206,6 +206,23 @@ describe("SendMessageUseCase", () => {
       );
     });
 
+    it("marks the message failed when the PDF-less resend also fails", async () => {
+      repo.findRunById.mockResolvedValue(createMockRun({ stepAttachInvoicePdf: true }));
+      emailService.send
+        .mockRejectedValueOnce(new EmailRejectedError("invalid_attachment", "bad attachment"))
+        .mockRejectedValueOnce(new Error("Resend error: invalid from"));
+
+      await expect(
+        useCase.execute({ sequenceRunId: "run-1", businessId: "biz-1" }),
+      ).rejects.toThrow("invalid from");
+      expect(repo.updateMessageStatus).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: "failed",
+          attachment: expect.objectContaining({ status: "failed", reason: "resend_rejected" }),
+        }),
+      );
+    });
+
     it("does not resend when the send fails for any other reason (it may have been delivered)", async () => {
       repo.findRunById.mockResolvedValue(createMockRun({ stepAttachInvoicePdf: true }));
       emailService.send.mockRejectedValueOnce(new Error("Resend error: Unable to fetch data"));

@@ -79,19 +79,19 @@ describe("ResendEmailService", () => {
     expect(mockSend.mock.calls[0][0]).not.toHaveProperty("attachments");
   });
 
-  it.each(["invalid_attachment", "validation_error"])(
-    "throws EmailRejectedError when Resend rejects the request with %s",
-    async (name) => {
-      mockSend.mockResolvedValue({ data: null, error: { name, message: "bad", statusCode: 422 } });
-      await expect(service.send(emailParams)).rejects.toBeInstanceOf(EmailRejectedError);
-    },
-  );
-
-  it("throws a plain error (not EmailRejectedError) for application_error, which may hide a network failure", async () => {
+  it("throws EmailRejectedError when Resend rejects the attachment", async () => {
     mockSend.mockResolvedValue({
       data: null,
-      error: { name: "application_error", message: "Unable to fetch data", statusCode: null },
+      error: { name: "invalid_attachment", message: "bad", statusCode: 422 },
     });
+    await expect(service.send(emailParams)).rejects.toBeInstanceOf(EmailRejectedError);
+  });
+
+  it.each([
+    ["application_error", "may hide a network failure"],
+    ["validation_error", "covers bad addresses, not just attachments"],
+  ])("throws a plain error (not EmailRejectedError) for %s, which %s", async (name) => {
+    mockSend.mockResolvedValue({ data: null, error: { name, message: "nope", statusCode: null } });
     const err = await service.send(emailParams).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(Error);
     expect(err).not.toBeInstanceOf(EmailRejectedError);
