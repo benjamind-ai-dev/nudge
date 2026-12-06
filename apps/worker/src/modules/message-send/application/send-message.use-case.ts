@@ -7,11 +7,20 @@ import {
   MESSAGE_SEND_REPOSITORY,
   type MessageSendRepository,
   type RunReadyToSend,
+  type MessageAttachmentRecord,
   type MessageChannel,
   type SingleChannel,
 } from "../domain/message-send.repository";
 import { TEMPLATE_SERVICE, type TemplateService, type TemplateData } from "../domain/template.service";
-import { EMAIL_SERVICE, type EmailService } from "../domain/email.service";
+import {
+  EMAIL_SERVICE,
+  EmailRejectedError,
+  type EmailAttachment,
+  type EmailService,
+  type SendEmailParams,
+  type SendEmailResult,
+} from "../domain/email.service";
+import { FetchInvoiceDocumentUseCase } from "../../invoice-document/application/fetch-invoice-document.use-case";
 import { SMS_SERVICE, type SmsService } from "../domain/sms.service";
 import { nextBusinessHour } from "@nudge/shared";
 import { Env } from "../../../common/config/env.schema";
@@ -46,6 +55,7 @@ export class SendMessageUseCase {
     @Inject(SMS_SERVICE)
     private readonly smsService: SmsService,
     private readonly config: ConfigService<Env, true>,
+    private readonly fetchInvoiceDocument: FetchInvoiceDocumentUseCase,
   ) {}
 
   async execute(input: SendMessageInput): Promise<SendMessageResult> {
@@ -311,6 +321,11 @@ export class SendMessageUseCase {
 
     const messageId = randomUUID();
 
+    // Fetch the invoice document BEFORE writing the queued row: a crash here
+    // leaves nothing behind, so the BullMQ retry is safe. Never throws.
+    const document = await this.resolveInvoiceDocument(run);
+    let attachment: MessageAttachmentRecord = document.record;
+
     // Write "queued" record first to prevent double-send on retry.
     // If provider succeeds but DB update fails, retry will see the record and skip.
     const { created } = await this.repo.createMessage({
@@ -328,6 +343,7 @@ export class SendMessageUseCase {
       status: "queued",
       externalMessageId: null,
       sentAt: null,
+      attachment,
     });
 
     if (!created) {
@@ -341,13 +357,28 @@ export class SendMessageUseCase {
     }
 
     const notificationsEmail = this.config.get("NOTIFICATIONS_EMAIL", { infer: true });
-    const sendResult = await this.emailService.send({
+    const email: SendEmailParams = {
       from: `${run.businessSenderName} <${notificationsEmail}>`,
       replyTo: this.config.get("RESEND_INBOUND_ADDRESS", { infer: true }),
       to: recipientEmail,
       subject,
       html: body,
-    });
+    };
+
+    let sendResult: SendEmailResult;
+    let attachmentChanged = false;
+    try {
+      sendResult = await this.emailService.send(
+        document.file ? { ...email, attachments: [document.file] } : email,
+      );
+    } catch (err) {
+      // Only a definite rejection (nothing was sent) is safe to resend; any
+      // other error may have delivered the email and keeps the normal retry path.
+      if (!document.file || !(err instanceof EmailRejectedError)) throw err;
+      sendResult = await this.emailService.send(email);
+      attachment = { ...attachment, status: "failed", reason: "resend_rejected", bytes: null };
+      attachmentChanged = true;
+    }
 
     await this.repo.updateMessageStatus({
       id: messageId,
@@ -355,9 +386,52 @@ export class SendMessageUseCase {
       status: "sent",
       externalMessageId: sendResult.externalMessageId,
       sentAt: new Date(),
+      ...(attachmentChanged && { attachment }),
+    });
+
+    this.logger.log({
+      msg: "Invoice document outcome for sent email",
+      event: "invoice_document_result",
+      businessId: run.businessId,
+      invoiceId: run.invoiceId,
+      messageId,
+      runId: run.runId,
+      provider: run.invoiceProvider,
+      status: attachment.status,
+      reason: attachment.reason,
+      bytes: attachment.bytes,
+      fetchMs: attachment.fetchMs,
     });
 
     return { sent: true };
+  }
+
+  private async resolveInvoiceDocument(
+    run: RunReadyToSend,
+  ): Promise<{ record: MessageAttachmentRecord; file: EmailAttachment | null }> {
+    if (!run.stepAttachInvoicePdf || run.stepIsOwnerAlert) {
+      return { record: { status: "disabled", reason: null, bytes: null, fetchMs: null }, file: null };
+    }
+
+    const outcome = await this.fetchInvoiceDocument.execute({
+      businessId: run.businessId,
+      invoiceId: run.invoiceId,
+      connectionId: run.connectionId,
+      provider: run.invoiceProvider,
+      externalId: run.invoiceExternalId,
+      invoiceNumber: run.invoiceNumber,
+    });
+
+    if (outcome.status === "attached") {
+      return {
+        record: { status: "attached", reason: null, bytes: outcome.bytes, fetchMs: outcome.fetchMs },
+        file: outcome.file,
+      };
+    }
+    return {
+      record: { status: outcome.status, reason: outcome.reason, bytes: null, fetchMs: outcome.fetchMs },
+      file: null,
+    };
   }
 
   private async sendSms(run: RunReadyToSend, templateData: TemplateData): Promise<ChannelSendResult> {
@@ -403,6 +477,7 @@ export class SendMessageUseCase {
       status: "queued",
       externalMessageId: null,
       sentAt: null,
+      attachment: null,
     });
 
     if (!created) {

@@ -9,8 +9,136 @@ import {
   type CreateMessageData,
   type UpdateMessageStatusData,
   type MessageChannel,
+  type MessageAttachmentRecord,
   type RunStatus,
 } from "../domain/message-send.repository";
+
+const RUN_SELECT = {
+  id: true,
+  status: true,
+  firstStepSubject: true,
+  firstStepBody: true,
+  firstStepIncludePaymentLink: true,
+  firstStepSkip: true,
+  invoice: {
+    select: {
+      id: true,
+      invoiceNumber: true,
+      provider: true,
+      externalId: true,
+      amountCents: true,
+      balanceDueCents: true,
+      dueDate: true,
+      paymentLinkUrl: true,
+      customer: {
+        select: {
+          id: true,
+          companyName: true,
+          contactName: true,
+          contactEmail: true,
+          contactPhone: true,
+        },
+      },
+      business: {
+        select: {
+          id: true,
+          name: true,
+          senderName: true,
+          senderEmail: true,
+          emailSignature: true,
+          timezone: true,
+          connections: { select: { id: true, provider: true } },
+        },
+      },
+    },
+  },
+  sequence: {
+    select: {
+      id: true,
+    },
+  },
+  currentStep: {
+    select: {
+      id: true,
+      stepOrder: true,
+      channel: true,
+      subjectTemplate: true,
+      bodyTemplate: true,
+      smsBodyTemplate: true,
+      isOwnerAlert: true,
+      includePaymentLink: true,
+      attachInvoicePdf: true,
+      delayDays: true,
+      template: {
+        select: {
+          subject: true,
+          body: true,
+          signature: true,
+          smsBody: true,
+        },
+      },
+    },
+  },
+} satisfies Prisma.SequenceRunSelect;
+
+type RunRow = Prisma.SequenceRunGetPayload<{ select: typeof RUN_SELECT }>;
+type StepRow = NonNullable<RunRow["currentStep"]>;
+
+function toRunReadyToSend(run: RunRow, step: StepRow, channel: MessageChannel): RunReadyToSend {
+  const { invoice } = run;
+  return {
+    runId: run.id,
+    runStatus: run.status as RunStatus,
+    invoiceId: invoice.id,
+    invoiceNumber: invoice.invoiceNumber,
+    invoiceProvider: invoice.provider,
+    invoiceExternalId: invoice.externalId,
+    connectionId:
+      invoice.business.connections.find((c) => c.provider === invoice.provider)?.id ?? null,
+    amountCents: invoice.amountCents,
+    balanceDueCents: invoice.balanceDueCents,
+    dueDate: invoice.dueDate,
+    paymentLinkUrl: invoice.paymentLinkUrl,
+    customerId: invoice.customer.id,
+    customerCompanyName: invoice.customer.companyName,
+    customerContactName: invoice.customer.contactName,
+    customerContactEmail: invoice.customer.contactEmail,
+    customerContactPhone: invoice.customer.contactPhone,
+    businessId: invoice.business.id,
+    businessName: invoice.business.name,
+    businessSenderName: invoice.business.senderName,
+    businessSenderEmail: invoice.business.senderEmail,
+    businessEmailSignature: invoice.business.emailSignature,
+    businessTimezone: invoice.business.timezone,
+    sequenceId: run.sequence.id,
+    stepId: step.id,
+    stepOrder: step.stepOrder,
+    stepChannel: channel,
+    stepSubjectTemplate: step.subjectTemplate,
+    stepBodyTemplate: step.bodyTemplate,
+    stepSmsBodyTemplate: step.smsBodyTemplate,
+    stepIsOwnerAlert: step.isOwnerAlert,
+    stepIncludePaymentLink: step.includePaymentLink,
+    stepAttachInvoicePdf: step.attachInvoicePdf,
+    stepTemplateSubject: step.template?.subject ?? null,
+    stepTemplateBody: step.template?.body ?? null,
+    stepTemplateSignature: step.template?.signature ?? null,
+    stepTemplateSms: step.template?.smsBody ?? null,
+    firstStepSubject: run.firstStepSubject,
+    firstStepBody: run.firstStepBody,
+    firstStepIncludePaymentLink: run.firstStepIncludePaymentLink,
+    firstStepSkip: run.firstStepSkip,
+  };
+}
+
+function attachmentColumns(attachment: MessageAttachmentRecord | null) {
+  return {
+    attachmentStatus: attachment?.status ?? null,
+    attachmentReason: attachment?.reason ?? null,
+    attachmentBytes: attachment?.bytes ?? null,
+    attachmentFetchMs: attachment?.fetchMs ?? null,
+  };
+}
 
 @Injectable()
 export class PrismaMessageSendRepository implements MessageSendRepository {
@@ -43,132 +171,33 @@ export class PrismaMessageSendRepository implements MessageSendRepository {
       },
       orderBy: { nextSendAt: "asc" },
       take: limit,
-      select: {
-        id: true,
-        status: true,
-        firstStepSubject: true,
-        firstStepBody: true,
-        firstStepIncludePaymentLink: true,
-        firstStepSkip: true,
-        invoice: {
-          select: {
-            id: true,
-            invoiceNumber: true,
-            amountCents: true,
-            balanceDueCents: true,
-            dueDate: true,
-            paymentLinkUrl: true,
-            customer: {
-              select: {
-                id: true,
-                companyName: true,
-                contactName: true,
-                contactEmail: true,
-                contactPhone: true,
-              },
-            },
-            business: {
-              select: {
-                id: true,
-                name: true,
-                senderName: true,
-                senderEmail: true,
-                emailSignature: true,
-                timezone: true,
-              },
-            },
-          },
-        },
-        sequence: {
-          select: {
-            id: true,
-          },
-        },
-        currentStep: {
-          select: {
-            id: true,
-            stepOrder: true,
-            channel: true,
-            subjectTemplate: true,
-            bodyTemplate: true,
-            smsBodyTemplate: true,
-            isOwnerAlert: true,
-            includePaymentLink: true,
-            delayDays: true,
-            template: {
-              select: {
-                subject: true,
-                body: true,
-                signature: true,
-                smsBody: true,
-              },
-            },
-          },
-        },
-      },
+      select: RUN_SELECT,
     });
 
-    return runs
-      .filter((run) => {
-        if (!run.currentStep) {
-          this.logger.error({
-            msg: "Run has no current step despite query filter",
-            event: "run_missing_current_step",
-            runId: run.id,
-          });
-          return false;
-        }
-        const channel = run.currentStep.channel;
-        if (!isValidChannel(channel)) {
-          this.logger.error({
-            msg: "Invalid channel in sequence step",
-            event: "invalid_channel",
-            runId: run.id,
-            stepId: run.currentStep.id,
-            channel,
-          });
-          return false;
-        }
-        return true;
-      })
-      .map((run) => ({
-        runId: run.id,
-        runStatus: run.status as RunStatus,
-        invoiceId: run.invoice.id,
-        invoiceNumber: run.invoice.invoiceNumber,
-        amountCents: run.invoice.amountCents,
-        balanceDueCents: run.invoice.balanceDueCents,
-        dueDate: run.invoice.dueDate,
-        paymentLinkUrl: run.invoice.paymentLinkUrl,
-        customerId: run.invoice.customer.id,
-        customerCompanyName: run.invoice.customer.companyName,
-        customerContactName: run.invoice.customer.contactName,
-        customerContactEmail: run.invoice.customer.contactEmail,
-        customerContactPhone: run.invoice.customer.contactPhone,
-        businessId: run.invoice.business.id,
-        businessName: run.invoice.business.name,
-        businessSenderName: run.invoice.business.senderName,
-        businessSenderEmail: run.invoice.business.senderEmail,
-        businessEmailSignature: run.invoice.business.emailSignature,
-        businessTimezone: run.invoice.business.timezone,
-        sequenceId: run.sequence.id,
-        stepId: run.currentStep!.id,
-        stepOrder: run.currentStep!.stepOrder,
-        stepChannel: run.currentStep!.channel as MessageChannel,
-        stepSubjectTemplate: run.currentStep!.subjectTemplate,
-        stepBodyTemplate: run.currentStep!.bodyTemplate,
-        stepSmsBodyTemplate: run.currentStep!.smsBodyTemplate,
-        stepIsOwnerAlert: run.currentStep!.isOwnerAlert,
-        stepIncludePaymentLink: run.currentStep!.includePaymentLink,
-        stepTemplateSubject: run.currentStep!.template?.subject ?? null,
-        stepTemplateBody: run.currentStep!.template?.body ?? null,
-        stepTemplateSignature: run.currentStep!.template?.signature ?? null,
-        stepTemplateSms: run.currentStep!.template?.smsBody ?? null,
-        firstStepSubject: run.firstStepSubject,
-        firstStepBody: run.firstStepBody,
-        firstStepIncludePaymentLink: run.firstStepIncludePaymentLink,
-        firstStepSkip: run.firstStepSkip,
-      }));
+    const ready: RunReadyToSend[] = [];
+    for (const run of runs) {
+      if (!run.currentStep) {
+        this.logger.error({
+          msg: "Run has no current step despite query filter",
+          event: "run_missing_current_step",
+          runId: run.id,
+        });
+        continue;
+      }
+      const channel = run.currentStep.channel;
+      if (!isValidChannel(channel)) {
+        this.logger.error({
+          msg: "Invalid channel in sequence step",
+          event: "invalid_channel",
+          runId: run.id,
+          stepId: run.currentStep.id,
+          channel,
+        });
+        continue;
+      }
+      ready.push(toRunReadyToSend(run, run.currentStep, channel));
+    }
+    return ready;
   }
 
   async findRunById(id: string, businessId: string): Promise<RunReadyToSend | null> {
@@ -179,69 +208,7 @@ export class PrismaMessageSendRepository implements MessageSendRepository {
         // account lapsed or the business was deleted.
         invoice: { businessId, business: entitledBusinessWhere() },
       },
-      select: {
-        id: true,
-        status: true,
-        firstStepSubject: true,
-        firstStepBody: true,
-        firstStepIncludePaymentLink: true,
-        firstStepSkip: true,
-        invoice: {
-          select: {
-            id: true,
-            invoiceNumber: true,
-            amountCents: true,
-            balanceDueCents: true,
-            dueDate: true,
-            paymentLinkUrl: true,
-            customer: {
-              select: {
-                id: true,
-                companyName: true,
-                contactName: true,
-                contactEmail: true,
-                contactPhone: true,
-              },
-            },
-            business: {
-              select: {
-                id: true,
-                name: true,
-                senderName: true,
-                senderEmail: true,
-                emailSignature: true,
-                timezone: true,
-              },
-            },
-          },
-        },
-        sequence: {
-          select: {
-            id: true,
-          },
-        },
-        currentStep: {
-          select: {
-            id: true,
-            stepOrder: true,
-            channel: true,
-            subjectTemplate: true,
-            bodyTemplate: true,
-            smsBodyTemplate: true,
-            isOwnerAlert: true,
-            includePaymentLink: true,
-            delayDays: true,
-            template: {
-              select: {
-                subject: true,
-                body: true,
-                signature: true,
-                smsBody: true,
-              },
-            },
-          },
-        },
-      },
+      select: RUN_SELECT,
     });
 
     if (!run || !run.currentStep) {
@@ -260,44 +227,7 @@ export class PrismaMessageSendRepository implements MessageSendRepository {
       return null;
     }
 
-    return {
-      runId: run.id,
-      runStatus: run.status as RunStatus,
-      invoiceId: run.invoice.id,
-      invoiceNumber: run.invoice.invoiceNumber,
-      amountCents: run.invoice.amountCents,
-      balanceDueCents: run.invoice.balanceDueCents,
-      dueDate: run.invoice.dueDate,
-      paymentLinkUrl: run.invoice.paymentLinkUrl,
-      customerId: run.invoice.customer.id,
-      customerCompanyName: run.invoice.customer.companyName,
-      customerContactName: run.invoice.customer.contactName,
-      customerContactEmail: run.invoice.customer.contactEmail,
-      customerContactPhone: run.invoice.customer.contactPhone,
-      businessId: run.invoice.business.id,
-      businessName: run.invoice.business.name,
-      businessSenderName: run.invoice.business.senderName,
-      businessSenderEmail: run.invoice.business.senderEmail,
-      businessEmailSignature: run.invoice.business.emailSignature,
-      businessTimezone: run.invoice.business.timezone,
-      sequenceId: run.sequence.id,
-      stepId: run.currentStep.id,
-      stepOrder: run.currentStep.stepOrder,
-      stepChannel: channel,
-      stepSubjectTemplate: run.currentStep.subjectTemplate,
-      stepBodyTemplate: run.currentStep.bodyTemplate,
-      stepSmsBodyTemplate: run.currentStep.smsBodyTemplate,
-      stepIsOwnerAlert: run.currentStep.isOwnerAlert,
-      stepIncludePaymentLink: run.currentStep.includePaymentLink,
-      stepTemplateSubject: run.currentStep.template?.subject ?? null,
-      stepTemplateBody: run.currentStep.template?.body ?? null,
-      stepTemplateSignature: run.currentStep.template?.signature ?? null,
-      stepTemplateSms: run.currentStep.template?.smsBody ?? null,
-      firstStepSubject: run.firstStepSubject,
-      firstStepBody: run.firstStepBody,
-      firstStepIncludePaymentLink: run.firstStepIncludePaymentLink,
-      firstStepSkip: run.firstStepSkip,
-    };
+    return toRunReadyToSend(run, run.currentStep, channel);
   }
 
   async runHasSentMessages(runId: string, businessId: string): Promise<boolean> {
@@ -363,6 +293,7 @@ export class PrismaMessageSendRepository implements MessageSendRepository {
           status: data.status,
           externalMessageId: data.externalMessageId,
           sentAt: data.sentAt,
+          ...attachmentColumns(data.attachment),
         },
       });
       return { created: true };
@@ -398,6 +329,7 @@ export class PrismaMessageSendRepository implements MessageSendRepository {
         status: data.status,
         externalMessageId: data.externalMessageId,
         sentAt: data.sentAt,
+        ...(data.attachment && attachmentColumns(data.attachment)),
       },
     });
   }

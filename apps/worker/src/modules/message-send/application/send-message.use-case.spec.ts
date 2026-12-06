@@ -1,15 +1,20 @@
 import { SendMessageUseCase } from "./send-message.use-case";
 import type { MessageSendRepository, RunReadyToSend } from "../domain/message-send.repository";
 import type { TemplateService } from "../domain/template.service";
-import type { EmailService } from "../domain/email.service";
+import { EmailRejectedError, type EmailService } from "../domain/email.service";
 import type { SmsService } from "../domain/sms.service";
 import { ConfigService } from "@nestjs/config";
+import { Logger } from "@nestjs/common";
+import type { FetchInvoiceDocumentUseCase } from "../../invoice-document/application/fetch-invoice-document.use-case";
 
 const createMockRun = (overrides: Partial<RunReadyToSend> = {}): RunReadyToSend => ({
   runId: "run-1",
   runStatus: "active",
   invoiceId: "inv-1",
   invoiceNumber: "INV-001",
+  invoiceProvider: "quickbooks",
+  invoiceExternalId: "qb-42",
+  connectionId: "conn-1",
   amountCents: 100000,
   balanceDueCents: 100000,
   dueDate: new Date("2026-04-10"),
@@ -34,6 +39,7 @@ const createMockRun = (overrides: Partial<RunReadyToSend> = {}): RunReadyToSend 
   stepSmsBodyTemplate: null,
   stepIsOwnerAlert: false,
   stepIncludePaymentLink: true,
+  stepAttachInvoicePdf: false,
   stepTemplateSubject: null,
   stepTemplateBody: null,
   stepTemplateSignature: null,
@@ -52,6 +58,8 @@ describe("SendMessageUseCase", () => {
   let emailService: jest.Mocked<EmailService>;
   let smsService: jest.Mocked<SmsService>;
   let config: jest.Mocked<ConfigService>;
+  let fetchInvoiceDocument: jest.Mocked<FetchInvoiceDocumentUseCase>;
+  const pdfBytes = Buffer.from("%PDF-1.4 invoice");
 
   beforeEach(() => {
     repo = {
@@ -82,7 +90,146 @@ describe("SendMessageUseCase", () => {
       get: jest.fn().mockReturnValue("notifications@paynudge.net"),
     } as unknown as jest.Mocked<ConfigService>;
 
-    useCase = new SendMessageUseCase(repo, templateService, emailService, smsService, config);
+    fetchInvoiceDocument = {
+      execute: jest.fn().mockResolvedValue({
+        status: "attached",
+        file: { filename: "Invoice-INV-001.pdf", contentType: "application/pdf", content: pdfBytes },
+        bytes: pdfBytes.length,
+        fetchMs: 120,
+      }),
+    } as unknown as jest.Mocked<FetchInvoiceDocumentUseCase>;
+
+    useCase = new SendMessageUseCase(
+      repo,
+      templateService,
+      emailService,
+      smsService,
+      config,
+      fetchInvoiceDocument,
+    );
+  });
+
+  describe("invoice PDF attachment", () => {
+    const sentEmails = () => emailService.send.mock.calls.map(([params]) => params);
+
+    it("does not fetch and records disabled when the step has attachments off", async () => {
+      repo.findRunById.mockResolvedValue(createMockRun());
+      repo.findNextStep.mockResolvedValue(null);
+
+      await useCase.execute({ sequenceRunId: "run-1", businessId: "biz-1" });
+
+      expect(fetchInvoiceDocument.execute).not.toHaveBeenCalled();
+      expect(sentEmails()[0]).not.toHaveProperty("attachments");
+      expect(repo.createMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ attachment: expect.objectContaining({ status: "disabled" }) }),
+      );
+    });
+
+    it("does not fetch for owner alerts even when the step has attachments on", async () => {
+      repo.findRunById.mockResolvedValue(
+        createMockRun({ stepAttachInvoicePdf: true, stepIsOwnerAlert: true }),
+      );
+      repo.findNextStep.mockResolvedValue(null);
+
+      await useCase.execute({ sequenceRunId: "run-1", businessId: "biz-1" });
+
+      expect(fetchInvoiceDocument.execute).not.toHaveBeenCalled();
+      expect(repo.createMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ attachment: expect.objectContaining({ status: "disabled" }) }),
+      );
+    });
+
+    it("fetches before writing the queued row and attaches the PDF", async () => {
+      repo.findRunById.mockResolvedValue(createMockRun({ stepAttachInvoicePdf: true }));
+      repo.findNextStep.mockResolvedValue(null);
+
+      await useCase.execute({ sequenceRunId: "run-1", businessId: "biz-1" });
+
+      expect(fetchInvoiceDocument.execute).toHaveBeenCalledWith({
+        businessId: "biz-1",
+        invoiceId: "inv-1",
+        connectionId: "conn-1",
+        provider: "quickbooks",
+        externalId: "qb-42",
+        invoiceNumber: "INV-001",
+      });
+      expect(fetchInvoiceDocument.execute.mock.invocationCallOrder[0]).toBeLessThan(
+        repo.createMessage.mock.invocationCallOrder[0],
+      );
+      expect(sentEmails()[0].attachments).toEqual([
+        { filename: "Invoice-INV-001.pdf", contentType: "application/pdf", content: pdfBytes },
+      ]);
+      expect(repo.createMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          attachment: { status: "attached", reason: null, bytes: pdfBytes.length, fetchMs: 120 },
+        }),
+      );
+    });
+
+    it.each([
+      ["not_found", "conn-1"],
+      ["no_connection", null],
+    ])("still sends the email without a PDF when the fetch fails with %s", async (reason, connectionId) => {
+      repo.findRunById.mockResolvedValue(createMockRun({ stepAttachInvoicePdf: true, connectionId }));
+      repo.findNextStep.mockResolvedValue(null);
+      fetchInvoiceDocument.execute.mockResolvedValue({ status: "failed", reason, fetchMs: 30 } as never);
+
+      const result = await useCase.execute({ sequenceRunId: "run-1", businessId: "biz-1" });
+
+      expect(result.sent).toBe(true);
+      expect(sentEmails()[0]).not.toHaveProperty("attachments");
+      expect(repo.createMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          attachment: { status: "failed", reason, bytes: null, fetchMs: 30 },
+        }),
+      );
+    });
+
+    it("resends without the PDF when Resend definitely rejects the attachment", async () => {
+      repo.findRunById.mockResolvedValue(createMockRun({ stepAttachInvoicePdf: true }));
+      repo.findNextStep.mockResolvedValue(null);
+      emailService.send
+        .mockRejectedValueOnce(new EmailRejectedError("invalid_attachment", "bad attachment"))
+        .mockResolvedValueOnce({ externalMessageId: "resend-retry" });
+
+      const result = await useCase.execute({ sequenceRunId: "run-1", businessId: "biz-1" });
+
+      expect(result.sent).toBe(true);
+      expect(emailService.send).toHaveBeenCalledTimes(2);
+      expect(sentEmails()[1]).not.toHaveProperty("attachments");
+      expect(repo.updateMessageStatus).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: "sent",
+          externalMessageId: "resend-retry",
+          attachment: { status: "failed", reason: "resend_rejected", bytes: null, fetchMs: 120 },
+        }),
+      );
+    });
+
+    it("does not resend when the send fails for any other reason (it may have been delivered)", async () => {
+      repo.findRunById.mockResolvedValue(createMockRun({ stepAttachInvoicePdf: true }));
+      emailService.send.mockRejectedValueOnce(new Error("Resend error: Unable to fetch data"));
+
+      await expect(
+        useCase.execute({ sequenceRunId: "run-1", businessId: "biz-1" }),
+      ).rejects.toThrow("Unable to fetch data");
+      expect(emailService.send).toHaveBeenCalledTimes(1);
+    });
+
+    it("logs the outcome without the recipient address", async () => {
+      const log = jest.spyOn(Logger.prototype, "log").mockImplementation();
+      repo.findRunById.mockResolvedValue(createMockRun({ stepAttachInvoicePdf: true }));
+      repo.findNextStep.mockResolvedValue(null);
+
+      await useCase.execute({ sequenceRunId: "run-1", businessId: "biz-1" });
+
+      const result = log.mock.calls
+        .map(([entry]) => entry as Record<string, unknown>)
+        .find((entry) => entry.event === "invoice_document_result");
+      expect(result).toMatchObject({ status: "attached", provider: "quickbooks", bytes: pdfBytes.length });
+      expect(JSON.stringify(result)).not.toContain("sarah@acme.com");
+      log.mockRestore();
+    });
   });
 
   it("sends email and advances to next step", async () => {

@@ -1,8 +1,15 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Resend } from "resend";
-import type { EmailService, SendEmailParams, SendEmailResult } from "../domain/email.service";
+import {
+  EmailRejectedError,
+  type EmailService,
+  type SendEmailParams,
+  type SendEmailResult,
+} from "../domain/email.service";
 import { Env } from "../../../common/config/env.schema";
+
+const DEFINITE_REJECTIONS: ReadonlySet<string> = new Set(["invalid_attachment", "validation_error"]);
 
 @Injectable()
 export class ResendEmailService implements EmailService {
@@ -20,6 +27,13 @@ export class ResendEmailService implements EmailService {
       to: params.to,
       subject: params.subject,
       html: params.html,
+      ...(params.attachments?.length && {
+        attachments: params.attachments.map((a) => ({
+          filename: a.filename,
+          content: a.content,
+          contentType: a.contentType,
+        })),
+      }),
     });
 
     if (response.error) {
@@ -29,7 +43,13 @@ export class ResendEmailService implements EmailService {
         errorName: response.error.name,
         errorMessage: response.error.message,
       });
-      throw new Error(`Resend error: ${response.error.message}`);
+      const message = `Resend error: ${response.error.message}`;
+      // The SDK reports network failures as `application_error` too, so only
+      // explicit request rejections count as "definitely not sent".
+      if (DEFINITE_REJECTIONS.has(response.error.name)) {
+        throw new EmailRejectedError(response.error.name, message);
+      }
+      throw new Error(message);
     }
 
     const externalMessageId = response.data?.id;

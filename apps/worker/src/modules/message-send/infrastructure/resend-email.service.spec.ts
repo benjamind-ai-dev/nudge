@@ -1,4 +1,5 @@
 import { ConfigService } from "@nestjs/config";
+import { EmailRejectedError } from "../domain/email.service";
 import { ResendEmailService } from "./resend-email.service";
 
 const mockSend = jest.fn();
@@ -56,6 +57,44 @@ describe("ResendEmailService", () => {
     await expect(service.send(emailParams)).rejects.toThrow(
       "Resend error: Invalid API key",
     );
+  });
+
+  it("passes attachments through to Resend", async () => {
+    mockSend.mockResolvedValue({ data: { id: "resend-msg-1" }, error: null });
+    const content = Buffer.from("%PDF-1.4");
+
+    await service.send({
+      ...emailParams,
+      attachments: [{ filename: "Invoice-1.pdf", content, contentType: "application/pdf" }],
+    });
+
+    expect(mockSend.mock.calls[0][0].attachments).toEqual([
+      { filename: "Invoice-1.pdf", content, contentType: "application/pdf" },
+    ]);
+  });
+
+  it("sends no attachments key when there are none", async () => {
+    mockSend.mockResolvedValue({ data: { id: "resend-msg-1" }, error: null });
+    await service.send({ ...emailParams, attachments: [] });
+    expect(mockSend.mock.calls[0][0]).not.toHaveProperty("attachments");
+  });
+
+  it.each(["invalid_attachment", "validation_error"])(
+    "throws EmailRejectedError when Resend rejects the request with %s",
+    async (name) => {
+      mockSend.mockResolvedValue({ data: null, error: { name, message: "bad", statusCode: 422 } });
+      await expect(service.send(emailParams)).rejects.toBeInstanceOf(EmailRejectedError);
+    },
+  );
+
+  it("throws a plain error (not EmailRejectedError) for application_error, which may hide a network failure", async () => {
+    mockSend.mockResolvedValue({
+      data: null,
+      error: { name: "application_error", message: "Unable to fetch data", statusCode: null },
+    });
+    const err = await service.send(emailParams).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(EmailRejectedError);
   });
 
   it("throws when Resend returns success but no message ID", async () => {

@@ -12,8 +12,10 @@ import { TwilioSmsService } from "./infrastructure/twilio-sms.service";
 import { MessageSendProcessor } from "./infrastructure/message-send.processor";
 import { EnqueueReadyRunsUseCase } from "./application/enqueue-ready-runs.use-case";
 import { SendMessageUseCase } from "./application/send-message.use-case";
+import { InvoiceDocumentModule } from "../invoice-document/invoice-document.module";
 
 @Module({
+  imports: [InvoiceDocumentModule],
   providers: [
     MessageSendProcessor,
     EnqueueReadyRunsUseCase,
