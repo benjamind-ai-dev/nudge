@@ -133,7 +133,8 @@ export interface RequestOptions {
 
 export interface ApiClientOptions extends RequestOptions {
   method?: string;
-  /** Query string. `undefined`, `null` and `""` are dropped; values are URL-encoded. */
+  /** Query string. `undefined`, `null` and `""` are dropped; values are URL-encoded.
+   *  `false` IS sent (`flag=false`): API boolean flags parse "false" as false. */
   params?: QueryParams;
   /** Request body: a plain object (serialized to JSON) or a pre-serialized string. */
   body?: unknown;

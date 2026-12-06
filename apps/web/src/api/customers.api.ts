@@ -41,9 +41,5 @@ export function getCustomers(
   params: GetCustomersParams,
   opts: RequestOptions = {},
 ): Promise<{ data: CustomerListItem[]; pagination: CustomerListPagination }> {
-  return apiClient("/v1/customers", {
-    ...opts,
-    // hasOverdue is a flag: only sent when true, as before.
-    params: { ...params, hasOverdue: params.hasOverdue || undefined },
-  });
+  return apiClient("/v1/customers", { ...opts, params: { ...params } });
 }
