@@ -8,15 +8,33 @@ import type { BillingStatus } from "../../api/billing.api";
 
 vi.mock("../../queries/use-billing", () => ({
   useBillingStatus: vi.fn(),
-}));
-vi.mock("../../api/billing.api", async (importActual) => ({
-  ...(await importActual<typeof import("../../api/billing.api")>()),
-  createCheckout: vi.fn(),
-  createPortal: vi.fn(),
+  useCreateCheckout: vi.fn(),
+  useCreatePortal: vi.fn(),
+  useRefreshBillingStatus: vi.fn(),
 }));
 
-import { useBillingStatus } from "../../queries/use-billing";
-import { createCheckout, createPortal } from "../../api/billing.api";
+import {
+  useBillingStatus,
+  useCreateCheckout,
+  useCreatePortal,
+  useRefreshBillingStatus,
+} from "../../queries/use-billing";
+
+const checkoutMutateAsync = vi.fn();
+const portalMutateAsync = vi.fn();
+const refreshBillingStatus = vi.fn();
+
+function mockMutations({ checkoutPending = false, portalPending = false } = {}) {
+  vi.mocked(useCreateCheckout).mockReturnValue({
+    mutateAsync: checkoutMutateAsync,
+    isPending: checkoutPending,
+  } as unknown as ReturnType<typeof useCreateCheckout>);
+  vi.mocked(useCreatePortal).mockReturnValue({
+    mutateAsync: portalMutateAsync,
+    isPending: portalPending,
+  } as unknown as ReturnType<typeof useCreatePortal>);
+  vi.mocked(useRefreshBillingStatus).mockReturnValue(refreshBillingStatus);
+}
 
 const wrapper = ({ children }: { children: ReactNode }) => (
   <QueryClientProvider client={new QueryClient()}>
@@ -42,6 +60,7 @@ describe("useBillingViewModel", () => {
       isLoading: false,
       error: null,
     } as ReturnType<typeof useBillingStatus>);
+    mockMutations();
   });
 
   it("returns status and loading state", () => {
@@ -90,15 +109,30 @@ describe("useBillingViewModel", () => {
       value: { href: "" },
       writable: true,
     });
-    vi.mocked(createCheckout).mockResolvedValue({
-      data: { checkout_url: "https://checkout.stripe.com/test" },
-    });
+    checkoutMutateAsync.mockResolvedValue({ checkout_url: "https://checkout.stripe.com/test" });
 
     const { result } = renderHook(() => useBillingViewModel(), { wrapper });
     await act(() => result.current.handleCheckout("starter"));
 
-    expect(createCheckout).toHaveBeenCalledWith("starter");
+    expect(checkoutMutateAsync).toHaveBeenCalledWith("starter");
     expect(window.location.href).toBe("https://checkout.stripe.com/test");
+  });
+
+  it("exposes the mutations' pending state", () => {
+    mockMutations({ checkoutPending: true, portalPending: true });
+    const { result } = renderHook(() => useBillingViewModel(), { wrapper });
+    expect(result.current.isCheckingOut).toBe(true);
+    expect(result.current.isOpeningPortal).toBe(true);
+  });
+
+  it("refreshes billing status when returning from the portal", () => {
+    const portalReturnWrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={["/billing?portal_return=1"]}>{children}</MemoryRouter>
+      </QueryClientProvider>
+    );
+    renderHook(() => useBillingViewModel(), { wrapper: portalReturnWrapper });
+    expect(refreshBillingStatus).toHaveBeenCalledTimes(1);
   });
 
   it("handlePortal redirects to portal URL", async () => {
@@ -106,14 +140,12 @@ describe("useBillingViewModel", () => {
       value: { href: "" },
       writable: true,
     });
-    vi.mocked(createPortal).mockResolvedValue({
-      data: { portal_url: "https://billing.stripe.com/test" },
-    });
+    portalMutateAsync.mockResolvedValue({ portal_url: "https://billing.stripe.com/test" });
 
     const { result } = renderHook(() => useBillingViewModel(), { wrapper });
     await act(() => result.current.handlePortal());
 
-    expect(createPortal).toHaveBeenCalled();
+    expect(portalMutateAsync).toHaveBeenCalled();
     expect(window.location.href).toBe("https://billing.stripe.com/test");
   });
 });

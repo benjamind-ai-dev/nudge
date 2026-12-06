@@ -1,175 +1,170 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { apiClient, setTokenGetter, ApiError, shouldRetryQuery } from "./client";
+import {
+  AxiosError,
+  AxiosHeaders,
+  CanceledError,
+  type AxiosAdapter,
+  type AxiosResponse,
+  type InternalAxiosRequestConfig,
+} from "axios";
+import {
+  apiClient,
+  http,
+  setTokenGetter,
+  ApiError,
+  shouldRetryQuery,
+  REQUEST_TIMEOUT_MS,
+} from "./client";
 
-/** Minimal Response-like object. All ok responses need headers.get for the 204 guard. */
-function makeResponse(opts: {
-  ok: boolean;
-  status?: number;
-  headers?: { get: (name: string) => string | null };
-  json?: () => Promise<unknown>;
-}): Response {
-  return {
-    ok: opts.ok,
-    status: opts.status ?? (opts.ok ? 200 : 400),
-    headers: opts.headers ?? { get: () => null },
-    json: opts.json ?? (async () => ({})),
-  } as unknown as Response;
+type Reply = { status: number; data?: unknown };
+
+/** Fake transport: runs the real interceptors, never touches the network. */
+function mockAdapter(reply: Reply | ((config: InternalAxiosRequestConfig) => never)) {
+  const adapter = vi.fn<AxiosAdapter>(async (config) => {
+    if (typeof reply === "function") return reply(config);
+    const response: AxiosResponse = {
+      data: reply.data ?? "",
+      status: reply.status,
+      statusText: "",
+      headers: {},
+      config,
+    };
+    if (reply.status >= 200 && reply.status < 300) return response;
+    throw new AxiosError("Request failed", "ERR_BAD_RESPONSE", config, null, response);
+  });
+  http.defaults.adapter = adapter;
+  return adapter;
 }
 
+const sentConfig = (adapter: ReturnType<typeof mockAdapter>) =>
+  adapter.mock.calls[0][0] as InternalAxiosRequestConfig;
+
+const sentHeader = (adapter: ReturnType<typeof mockAdapter>, name: string) =>
+  AxiosHeaders.from(sentConfig(adapter).headers).get(name);
+
 describe("apiClient", () => {
-  const originalFetch = global.fetch;
+  const originalAdapter = http.defaults.adapter;
 
   beforeEach(() => {
-    global.fetch = vi.fn();
+    setTokenGetter(async () => null);
   });
 
   afterEach(() => {
-    global.fetch = originalFetch;
-    setTokenGetter(async () => null);
+    http.defaults.adapter = originalAdapter;
   });
 
-  it("makes request to correct URL with base path", async () => {
-    vi.mocked(global.fetch).mockResolvedValue(
-      makeResponse({ ok: true, json: async () => ({ data: "test" }) }),
-    );
+  it("requests the path against the configured base URL with a timeout", async () => {
+    const adapter = mockAdapter({ status: 200, data: { data: "ok" } });
 
     await apiClient("/v1/health");
 
-    expect(global.fetch).toHaveBeenCalledWith(
-      expect.stringContaining("/v1/health"),
-      expect.any(Object)
-    );
+    const config = sentConfig(adapter);
+    expect(config.url).toBe("/v1/health");
+    expect(config.baseURL).toMatch(/^https?:\/\//);
+    expect(config.timeout).toBe(REQUEST_TIMEOUT_MS);
   });
 
-  it("includes Content-Type header by default", async () => {
-    vi.mocked(global.fetch).mockResolvedValue(makeResponse({ ok: true }));
+  it("sends JSON content type, method, body and abort signal from the RequestInit options", async () => {
+    const adapter = mockAdapter({ status: 200, data: { data: {} } });
+    const signal = new AbortController().signal;
 
-    await apiClient("/test");
+    await apiClient("/v1/templates", { method: "POST", body: JSON.stringify({ a: 1 }), signal });
 
-    expect(global.fetch).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({
-        headers: expect.objectContaining({
-          "Content-Type": "application/json",
-        }),
-      })
-    );
+    const config = sentConfig(adapter);
+    expect(config.method).toBe("post");
+    expect(config.data).toBe('{"a":1}');
+    expect(config.signal).toBe(signal);
+    expect(sentHeader(adapter, "Content-Type")).toBe("application/json");
   });
 
-  it("injects Authorization header when tokenGetter returns token", async () => {
+  it("injects the Clerk token as a bearer header", async () => {
     setTokenGetter(async () => "test-token-123");
-
-    vi.mocked(global.fetch).mockResolvedValue(makeResponse({ ok: true }));
-
-    await apiClient("/test");
-
-    expect(global.fetch).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({
-        headers: expect.objectContaining({
-          Authorization: "Bearer test-token-123",
-        }),
-      })
-    );
-  });
-
-  it("does not include Authorization header when tokenGetter returns null", async () => {
-    setTokenGetter(async () => null);
-
-    vi.mocked(global.fetch).mockResolvedValue(makeResponse({ ok: true }));
+    const adapter = mockAdapter({ status: 200 });
 
     await apiClient("/test");
 
-    const callArgs = vi.mocked(global.fetch).mock.calls[0];
-    const headers = (callArgs[1] as RequestInit).headers as Record<string, string>;
-    expect(headers.Authorization).toBeUndefined();
+    expect(sentHeader(adapter, "Authorization")).toBe("Bearer test-token-123");
   });
 
-  it("auth token takes precedence over caller-provided Authorization header", async () => {
+  it("sends no Authorization header when there is no token", async () => {
+    const adapter = mockAdapter({ status: 200 });
+    await apiClient("/test", { headers: { Authorization: "Bearer stale" } });
+    expect(sentHeader(adapter, "Authorization")).toBeUndefined();
+  });
+
+  it("lets the Clerk token win over a caller-provided Authorization header", async () => {
     setTokenGetter(async () => "clerk-token");
+    const adapter = mockAdapter({ status: 200 });
 
-    vi.mocked(global.fetch).mockResolvedValue(makeResponse({ ok: true }));
+    await apiClient("/test", { headers: { Authorization: "Bearer attacker-token" } });
 
-    await apiClient("/test", {
-      headers: { Authorization: "Bearer attacker-token" },
+    expect(sentHeader(adapter, "Authorization")).toBe("Bearer clerk-token");
+  });
+
+  it("resolves to the parsed body for a 200", async () => {
+    const payload = { data: { id: "123", name: "Test Template" } };
+    mockAdapter({ status: 200, data: payload });
+
+    await expect(apiClient<typeof payload>("/v1/templates/123")).resolves.toEqual(payload);
+  });
+
+  it("resolves to undefined for a 204 No Content", async () => {
+    mockAdapter({ status: 204 });
+    await expect(apiClient("/v1/templates/abc", { method: "DELETE" })).resolves.toBeUndefined();
+  });
+
+  it("throws an ApiError with the server message, status and details", async () => {
+    mockAdapter({
+      status: 400,
+      data: { statusCode: 400, error: "Validation Error", message: "Invalid input", details: { name: ["Required"] } },
     });
 
-    expect(global.fetch).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({
-        headers: expect.objectContaining({
-          Authorization: "Bearer clerk-token",
-        }),
-      })
-    );
+    await expect(apiClient("/test")).rejects.toMatchObject({
+      name: "ApiError",
+      status: 400,
+      code: "http",
+      message: "Invalid input",
+      details: { name: ["Required"] },
+    });
   });
 
-  it("throws error with message from response body on non-ok response", async () => {
-    vi.mocked(global.fetch).mockResolvedValue(
-      makeResponse({
-        ok: false,
-        status: 400,
-        json: async () => ({ message: "Invalid input" }),
-      }),
-    );
-
-    await expect(apiClient("/test")).rejects.toThrow("Invalid input");
-  });
-
-  it("throws generic error when response body has no message", async () => {
-    vi.mocked(global.fetch).mockResolvedValue(
-      makeResponse({ ok: false, status: 500, json: async () => ({}) }),
-    );
-
+  it("falls back to a generic message when the body has none", async () => {
+    mockAdapter({ status: 500, data: {} });
     await expect(apiClient("/test")).rejects.toThrow("API error: 500");
   });
 
-  // --- 204 No Content + related body-handling tests ---
-
-  it("resolves to undefined for a 204 No Content response and does NOT call json()", async () => {
-    const jsonFn = vi.fn().mockRejectedValue(new SyntaxError("Unexpected end of JSON input"));
-    vi.mocked(global.fetch).mockResolvedValue(
-      makeResponse({ ok: true, status: 204, json: jsonFn }),
-    );
-
-    const result = await apiClient("/v1/templates/abc");
-
-    expect(result).toBeUndefined();
-    expect(jsonFn).not.toHaveBeenCalled();
+  it("carries the HTTP status for a 429", async () => {
+    mockAdapter({ status: 429, data: { message: "Too Many Requests" } });
+    await expect(apiClient("/v1/businesses")).rejects.toMatchObject({ status: 429 });
   });
 
-  it("resolves to the parsed JSON body for a 200 OK response", async () => {
-    const payload = { data: { id: "123", name: "Test Template" } };
-    vi.mocked(global.fetch).mockResolvedValue(
-      makeResponse({ ok: true, status: 200, json: async () => payload }),
-    );
-
-    const result = await apiClient<typeof payload>("/v1/templates/123");
-
-    expect(result).toEqual(payload);
+  it("maps a timeout to code 'timeout' with status 0", async () => {
+    mockAdapter((config) => {
+      throw new AxiosError("timeout of 20000ms exceeded", "ECONNABORTED", config);
+    });
+    await expect(apiClient("/slow")).rejects.toMatchObject({ code: "timeout", status: 0 });
   });
 
-  it("throws an Error with the server message for a non-ok 400 response", async () => {
-    vi.mocked(global.fetch).mockResolvedValue(
-      makeResponse({
-        ok: false,
-        status: 400,
-        json: async () => ({ message: "Template not found" }),
-      }),
-    );
-
-    await expect(apiClient("/v1/templates/bad-id")).rejects.toThrow("Template not found");
+  it("maps a network failure to code 'network' with status 0", async () => {
+    mockAdapter((config) => {
+      throw new AxiosError("Network Error", "ERR_NETWORK", config);
+    });
+    await expect(apiClient("/down")).rejects.toMatchObject({ code: "network", status: 0 });
   });
 
-  it("throws an ApiError carrying the HTTP status (e.g. 429)", async () => {
-    vi.mocked(global.fetch).mockResolvedValue(
-      makeResponse({ ok: false, status: 429, json: async () => ({ message: "Too Many Requests" }) }),
-    );
+  it("maps a cancelled request to code 'cancelled'", async () => {
+    mockAdapter(() => {
+      throw new CanceledError();
+    });
+    await expect(apiClient("/gone")).rejects.toMatchObject({ code: "cancelled", status: 0 });
+  });
 
+  it("surfaces a 401 as a typed ApiError (no global sign-out: onboarding returns 401 before provisioning)", async () => {
+    mockAdapter({ status: 401, data: { message: "Caller not provisioned" } });
     await expect(apiClient("/v1/businesses")).rejects.toMatchObject({
       name: "ApiError",
-      status: 429,
-      message: "Too Many Requests",
+      status: 401,
+      message: "Caller not provisioned",
     });
   });
 });
@@ -180,10 +175,15 @@ describe("shouldRetryQuery", () => {
     expect(shouldRetryQuery(0, new ApiError("Bad Request", 400))).toBe(false);
   });
 
-  it("retries server errors and unknown/network errors up to 2 times", () => {
+  it("never retries a cancelled request", () => {
+    expect(shouldRetryQuery(0, new ApiError("Request cancelled", 0, { code: "cancelled" }))).toBe(false);
+  });
+
+  it("retries server, timeout and network errors up to 2 times", () => {
     expect(shouldRetryQuery(0, new ApiError("Server", 500))).toBe(true);
     expect(shouldRetryQuery(1, new ApiError("Server", 503))).toBe(true);
     expect(shouldRetryQuery(2, new ApiError("Server", 500))).toBe(false);
+    expect(shouldRetryQuery(0, new ApiError("Request timed out", 0, { code: "timeout" }))).toBe(true);
     expect(shouldRetryQuery(0, new Error("network down"))).toBe(true);
     expect(shouldRetryQuery(2, new Error("network down"))).toBe(false);
   });
