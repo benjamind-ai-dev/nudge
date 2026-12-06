@@ -238,6 +238,7 @@ model SequenceStep {
   smsBodyTemplate    String?  @map("sms_body_template") @db.Text
   isOwnerAlert       Boolean  @default(false) @map("is_owner_alert")
   includePaymentLink Boolean  @default(true) @map("include_payment_link")
+  attachInvoicePdf   Boolean  @default(false) @map("attach_invoice_pdf")
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -298,6 +299,10 @@ model Message {
   body              String    @db.Text
   status            String    @db.VarChar(20)
   externalMessageId String?   @map("external_message_id") @db.VarChar(255)
+  attachmentStatus  String?   @map("attachment_status") @db.VarChar(20)
+  attachmentReason  String?   @map("attachment_failure_reason") @db.VarChar(30)
+  attachmentBytes   Int?      @map("attachment_bytes")
+  attachmentFetchMs Int?      @map("attachment_fetch_ms")
   openedAt          DateTime? @map("opened_at") @db.Timestamptz
   clickedAt         DateTime? @map("clicked_at") @db.Timestamptz
   repliedAt         DateTime? @map("replied_at") @db.Timestamptz
