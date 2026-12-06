@@ -1,4 +1,4 @@
-import { apiClient } from "./client";
+import { apiClient, type RequestOptions } from "./client";
 
 export interface BusinessConnection {
   provider: string;
@@ -41,12 +41,14 @@ export function createBusiness(
 ): Promise<{ data: { id: string } }> {
   return apiClient<{ data: { id: string } }>("/v1/businesses", {
     method: "POST",
-    body: JSON.stringify(input),
+    body: input,
   });
 }
 
-export function listBusinesses(): Promise<{ data: BusinessWithConnections[] }> {
-  return apiClient<{ data: BusinessWithConnections[] }>("/v1/businesses");
+export function listBusinesses(
+  opts: RequestOptions = {},
+): Promise<{ data: BusinessWithConnections[] }> {
+  return apiClient<{ data: BusinessWithConnections[] }>("/v1/businesses", opts);
 }
 
 export interface ManualSyncResult {
@@ -60,6 +62,6 @@ export function triggerManualSync(
 ): Promise<{ data: ManualSyncResult }> {
   return apiClient<{ data: ManualSyncResult }>(`/v1/businesses/${businessId}/sync`, {
     method: "POST",
-    body: JSON.stringify(opts.full ? { full: true } : {}),
+    body: opts.full ? { full: true } : {},
   });
 }

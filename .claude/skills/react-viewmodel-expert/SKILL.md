@@ -58,11 +58,11 @@ apps/web/src/
 
 ## Layer 1 — API function
 
-`client.ts` owns the one configured Axios instance (`http`: Clerk bearer token, base URL, timeout, typed `ApiError` with `status`/`code`/`details`) and exports **`apiClient<T>(path, options?: RequestInit)`** on top of it. Use `apiClient`; build query strings with `URLSearchParams`; pass `method`/`body`/`signal` via `RequestInit`. Only `client.ts` imports `axios`. Every endpoint returns the envelope **`{ data: T }`** (lists are `{ data: T[] }`; paginated endpoints add their own `pagination` field — endpoint-specific, not universal).
+`client.ts` owns the one configured Axios instance (`http`: Clerk bearer token, base URL, timeout, typed `ApiError` with `status`/`code`/`details`) and exports **`apiClient<T>(path, options?: ApiClientOptions)`** on top of it: `{ method, params, body, headers, signal }`. Query strings go in `params` (undefined/null/"" dropped, values encoded); `body` is a plain object (Axios serializes it). GET functions take a trailing `opts: RequestOptions = {}` and pass it through so the query hook can forward TanStack's `signal`. Only `client.ts` imports `axios`. Every endpoint returns the envelope **`{ data: T }`** (lists are `{ data: T[] }`; paginated endpoints add their own `pagination` field — endpoint-specific, not universal).
 
 ```ts
 // api/customers.api.ts
-import { apiClient } from "./client";
+import { apiClient, type RequestOptions } from "./client";
 
 // Co-locate response types here unless the type already exists in @nudge/shared.
 // (Repo precedent: billing.api.ts defines BillingStatus locally.)
@@ -86,12 +86,9 @@ export interface ListCustomersParams {
 
 export function listCustomers(
   params: ListCustomersParams,
+  opts: RequestOptions = {},
 ): Promise<{ data: Customer[]; pagination: { page: number; total: number; totalPages: number } }> {
-  const qs = new URLSearchParams();
-  Object.entries(params).forEach(([k, v]) => {
-    if (v !== undefined && v !== "") qs.set(k, String(v));
-  });
-  return apiClient(`/v1/customers?${qs}`);
+  return apiClient("/v1/customers", { ...opts, params: { ...params } });
 }
 
 export function assignTier(
@@ -100,14 +97,14 @@ export function assignTier(
 ): Promise<{ data: Customer }> {
   return apiClient(`/v1/customers/${customerId}/tier`, {
     method: "PATCH",
-    body: JSON.stringify(body),
+    body,
   });
 }
 ```
 
 Rules:
 - Plain functions, one per endpoint. No React, no state.
-- Call `apiClient<T>(path, options)` — single generic fn. Build query strings with `URLSearchParams`. Never raw `fetch`. Never import `axios` outside `client.ts`.
+- Call `apiClient<T>(path, options)` — single generic fn. Query strings via `params`, never hand-built `?a=${b}` or `URLSearchParams`; bodies as objects, never `JSON.stringify`. Never raw `fetch`. Never import `axios` outside `client.ts`.
 - Every response is `{ data: T }`. Type the return as `Promise<{ data: T }>`.
 - Co-locate response types in the api file unless they already live in `@nudge/shared`.
 - Return typed data; `apiClient` throws on non-2xx.
@@ -122,7 +119,7 @@ import { listCustomers, assignTier, type ListCustomersParams } from "../api/cust
 export function useCustomers(params: ListCustomersParams) {
   return useQuery({
     queryKey: ["customers", params],
-    queryFn: () => listCustomers(params),
+    queryFn: ({ signal }) => listCustomers(params, { signal }), // aborts on unmount / key change
     enabled: Boolean(params.businessId), // guard the gap before Clerk org resolves
     staleTime: 30_000,
   });
@@ -141,6 +138,8 @@ export function useAssignTier() {
 
 Rules:
 - Thin wrappers around `api/`. No transforms here.
+- Forward TanStack's `signal` to every GET (`queryFn: ({ signal }) => getX(..., { signal })`).
+- `useQuery`/`useMutation`/`useQueryClient` and `api/*.api` value imports are allowed only in `queries/` (lint-enforced).
 - Query key includes every param that changes the result (incl. `businessId`).
 - Mutations invalidate the relevant query on success.
 

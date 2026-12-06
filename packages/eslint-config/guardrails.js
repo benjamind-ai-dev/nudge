@@ -96,6 +96,30 @@ const webImports = {
   ],
   patterns: [deepRelative, crossApp],
 };
+// Server state goes page -> view model -> queries/ hook -> api/ function. Outside
+// queries/ (and api/, main.tsx, tests) TanStack and api/*.api values are off limits;
+// importing their types is fine.
+const webOutsideQueriesImports = {
+  paths: webImports.paths,
+  patterns: [
+    deepRelative,
+    crossApp,
+    {
+      group: ["@tanstack/react-query"],
+      allowTypeImports: true,
+      message:
+        "useQuery/useMutation/useQueryClient live only in src/queries/. Add or reuse a query hook there and call it from the view model (frontend.react.rule.md).",
+    },
+    {
+      regex: "(^|/)api/[^/]+\\.api$",
+      allowTypeImports: true,
+      message:
+        "Call api/*.api.ts functions only from a src/queries/ hook; the view model uses the hook. Type imports are fine (frontend.react.rule.md).",
+    },
+  ],
+};
+const WEB_QUERY_LAYER = ["**/src/queries/**", "**/src/api/**", "**/src/main.tsx"];
+
 // api/client.ts owns the one configured Axios instance (and its test mocks Axios).
 const webClientImports = { paths: [], patterns: [deepRelative, crossApp] };
 const WEB_API_CLIENT = ["**/src/api/client.ts", "**/src/api/client.test.ts"];
@@ -200,6 +224,14 @@ const webLayers = [
     },
   },
   {
+    name: "outside-queries",
+    files: ["**/*.{ts,tsx}"],
+    ignores: [...WEB_QUERY_LAYER, ...SPEC],
+    rules: {
+      "no-restricted-imports": ["error", webOutsideQueriesImports],
+    },
+  },
+  {
     name: "api-client",
     files: WEB_API_CLIENT,
     rules: {
@@ -217,6 +249,7 @@ function effectiveRules(layers, relFile) {
     if (layer.name === "non-config" && (isConfig || isSpec)) continue;
     if (layer.name === "application" && (!/\/modules\/[^/]+\/application\//.test(relFile) || isSpec)) continue;
     if (layer.name === "domain" && (!/\/modules\/[^/]+\/domain\//.test(relFile) || isSpec)) continue;
+    if (layer.name === "outside-queries" && (isSpec || /(^|\/)src\/(queries|api)\/|(^|\/)src\/main\.tsx$/.test(relFile))) continue;
     if (layer.name === "api-client" && !/(^|\/)src\/api\/client(\.test)?\.ts$/.test(relFile)) continue;
     Object.assign(out, layer.rules);
   }

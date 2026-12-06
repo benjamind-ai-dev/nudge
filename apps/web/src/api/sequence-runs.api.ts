@@ -1,4 +1,4 @@
-import { apiClient } from "./client";
+import { apiClient, type RequestOptions } from "./client";
 
 export type SequenceRunStatus = "active" | "paused" | "stopped" | "completed";
 
@@ -39,23 +39,23 @@ export interface ListSequenceRunsParams {
   page?: number;
 }
 
-export function listSequenceRuns(params: ListSequenceRunsParams): Promise<{
+export function listSequenceRuns(
+  params: ListSequenceRunsParams,
+  opts: RequestOptions = {},
+): Promise<{
   data: SequenceRunListItem[];
   pagination: { page: number; limit: number; total: number; totalPages: number };
 }> {
-  const qs = new URLSearchParams();
-  Object.entries(params).forEach(([k, v]) => {
-    if (v !== undefined && v !== "") qs.set(k, String(v));
-  });
-  return apiClient(`/v1/sequence-runs?${qs}`);
+  return apiClient("/v1/sequence-runs", { ...opts, params: { ...params } });
 }
 
 export function stopSequenceRun(
   id: string,
   businessId: string,
 ): Promise<{ data: SequenceRunListItem }> {
-  return apiClient(`/v1/sequence-runs/${id}/stop?businessId=${businessId}`, {
+  return apiClient(`/v1/sequence-runs/${id}/stop`, {
     method: "POST",
-    body: JSON.stringify({ reason: "manual_stop" }),
+    params: { businessId },
+    body: { reason: "manual_stop" },
   });
 }

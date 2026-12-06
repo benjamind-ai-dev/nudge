@@ -1,4 +1,4 @@
-import { apiClient } from "./client";
+import { apiClient, type RequestOptions } from "./client";
 
 export interface Template {
   id: string;
@@ -41,18 +41,25 @@ export interface TemplateListItem extends Template {
   inUse: boolean;
 }
 
-export function getTemplates(businessId: string): Promise<{ data: TemplateListItem[] }> {
-  return apiClient(`/v1/templates?businessId=${businessId}`);
+export function getTemplates(
+  businessId: string,
+  opts: RequestOptions = {},
+): Promise<{ data: TemplateListItem[] }> {
+  return apiClient("/v1/templates", { ...opts, params: { businessId } });
 }
 
-export function getTemplate(id: string, businessId: string): Promise<{ data: Template }> {
-  return apiClient(`/v1/templates/${id}?businessId=${businessId}`);
+export function getTemplate(
+  id: string,
+  businessId: string,
+  opts: RequestOptions = {},
+): Promise<{ data: Template }> {
+  return apiClient(`/v1/templates/${id}`, { ...opts, params: { businessId } });
 }
 
 export function createTemplate(input: CreateTemplateInput): Promise<{ data: Template }> {
   return apiClient(`/v1/templates`, {
     method: "POST",
-    body: JSON.stringify(input),
+    body: input,
   });
 }
 
@@ -62,12 +69,13 @@ export function updateTemplate(
 ): Promise<{ data: Template }> {
   return apiClient(`/v1/templates/${id}`, {
     method: "PATCH",
-    body: JSON.stringify(input),
+    body: input,
   });
 }
 
 export function deleteTemplate(id: string, businessId: string): Promise<void> {
-  return apiClient(`/v1/templates/${id}?businessId=${businessId}`, {
+  return apiClient(`/v1/templates/${id}`, {
+    params: { businessId },
     method: "DELETE",
   });
 }
@@ -76,8 +84,9 @@ export function generateTemplate(
   businessId: string,
   description: string,
 ): Promise<{ data: AiTemplateDraft }> {
-  return apiClient(`/v1/templates/generate?businessId=${businessId}`, {
+  return apiClient(`/v1/templates/generate`, {
+    params: { businessId },
     method: "POST",
-    body: JSON.stringify({ description }),
+    body: { description },
   });
 }

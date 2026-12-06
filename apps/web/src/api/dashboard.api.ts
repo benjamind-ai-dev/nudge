@@ -1,4 +1,4 @@
-import { apiClient } from "./client";
+import { apiClient, type RequestOptions } from "./client";
 
 export interface Outstanding {
   totalCents: number;
@@ -66,25 +66,21 @@ export interface RecentWinItem {
 
 export function getDashboardSummary(
   businessId: string,
+  opts: RequestOptions = {},
 ): Promise<{ data: DashboardSummary }> {
-  const qs = new URLSearchParams({ businessId });
-  return apiClient(`/v1/dashboard/summary?${qs}`);
+  return apiClient("/v1/dashboard/summary", { ...opts, params: { businessId } });
 }
 
-export function listNeedsAttention(params: {
-  businessId: string;
-  limit?: number;
-}): Promise<{ data: NeedsAttentionItem[] }> {
-  const qs = new URLSearchParams({ businessId: params.businessId });
-  if (params.limit !== undefined) qs.set("limit", String(params.limit));
-  return apiClient(`/v1/dashboard/needs-attention?${qs}`);
+export function listNeedsAttention(
+  params: { businessId: string; limit?: number },
+  opts: RequestOptions = {},
+): Promise<{ data: NeedsAttentionItem[] }> {
+  return apiClient("/v1/dashboard/needs-attention", { ...opts, params });
 }
 
-export function listRecentWins(params: {
-  businessId: string;
-  limit?: number;
-}): Promise<{ data: RecentWinItem[] }> {
-  const qs = new URLSearchParams({ businessId: params.businessId });
-  if (params.limit !== undefined) qs.set("limit", String(params.limit));
-  return apiClient(`/v1/dashboard/recent-wins?${qs}`);
+export function listRecentWins(
+  params: { businessId: string; limit?: number },
+  opts: RequestOptions = {},
+): Promise<{ data: RecentWinItem[] }> {
+  return apiClient("/v1/dashboard/recent-wins", { ...opts, params });
 }

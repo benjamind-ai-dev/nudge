@@ -122,17 +122,44 @@ function serverMessage(message: unknown): string | null {
   return null;
 }
 
+export type QueryParamValue = string | number | boolean | null | undefined;
+export type QueryParams = Record<string, QueryParamValue>;
+
+/** Passed by TanStack Query (`queryFn: ({ signal }) => ...`) so leaving a page
+ *  or changing a filter aborts the in-flight request. */
+export interface RequestOptions {
+  signal?: AbortSignal;
+}
+
+export interface ApiClientOptions extends RequestOptions {
+  method?: string;
+  /** Query string. `undefined`, `null` and `""` are dropped; values are URL-encoded.
+   *  `false` IS sent (`flag=false`): API boolean flags parse "false" as false. */
+  params?: QueryParams;
+  /** Request body: a plain object (serialized to JSON) or a pre-serialized string. */
+  body?: unknown;
+  headers?: HeadersInit;
+}
+
+function cleanParams(params: QueryParams | undefined): Record<string, string | number | boolean> | undefined {
+  if (!params) return undefined;
+  const out: Record<string, string | number | boolean> = {};
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== "") out[key] = value;
+  }
+  return out;
+}
+
 /**
- * Typed request helper used by every `api/*.api.ts` function. Accepts the same
- * `RequestInit`-style options the endpoints already pass (method, JSON string
- * body, headers, signal) and resolves to the response body, or `undefined` for
- * an empty (204) response.
+ * Typed request helper used by every `api/*.api.ts` function. Resolves to the
+ * response body, or `undefined` for an empty (204) response.
  */
-export async function apiClient<T>(path: string, options?: RequestInit): Promise<T> {
+export async function apiClient<T>(path: string, options?: ApiClientOptions): Promise<T> {
   const method = (options?.method ?? "GET").toUpperCase();
   const response = await http.request<T>({
     url: path,
     method,
+    params: cleanParams(options?.params),
     data: options?.body ?? undefined,
     // Normalizes every HeadersInit shape (object, Headers, [k, v][] pairs).
     headers: options?.headers ? Object.fromEntries(new Headers(options.headers)) : undefined,
