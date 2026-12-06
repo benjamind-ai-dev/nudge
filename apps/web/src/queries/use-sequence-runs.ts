@@ -14,13 +14,16 @@ export function useSequenceRuns(params: {
   const { businessId, sequenceId, status } = params;
   return useQuery({
     queryKey: ["sequence-runs", businessId, sequenceId, status],
-    queryFn: () =>
-      listSequenceRuns({
-        businessId,
-        sequenceId,
-        status,
-        limit: 100,
-      } satisfies ListSequenceRunsParams),
+    queryFn: ({ signal }) =>
+      listSequenceRuns(
+        {
+          businessId,
+          sequenceId,
+          status,
+          limit: 100,
+        } satisfies ListSequenceRunsParams,
+        { signal },
+      ),
     enabled: Boolean(businessId) && Boolean(sequenceId),
     staleTime: 30_000,
   });

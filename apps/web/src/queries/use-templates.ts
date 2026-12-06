@@ -14,7 +14,7 @@ import {
 export function useTemplates(businessId: string) {
   return useQuery<{ data: TemplateListItem[] }>({
     queryKey: ["templates", businessId],
-    queryFn: () => getTemplates(businessId),
+    queryFn: ({ signal }) => getTemplates(businessId, { signal }),
     enabled: Boolean(businessId),
     staleTime: 30_000,
   });
@@ -23,7 +23,7 @@ export function useTemplates(businessId: string) {
 export function useTemplate(id: string | undefined, businessId: string) {
   return useQuery({
     queryKey: ["templates", businessId, id],
-    queryFn: () => getTemplate(id as string, businessId),
+    queryFn: ({ signal }) => getTemplate(id as string, businessId, { signal }),
     enabled: Boolean(businessId) && Boolean(id),
   });
 }
