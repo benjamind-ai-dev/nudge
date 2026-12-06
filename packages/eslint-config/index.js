@@ -2,6 +2,7 @@ import tseslint from "typescript-eslint";
 import globals from "globals";
 import reactHooksPlugin from "eslint-plugin-react-hooks";
 import reactRefreshPlugin from "eslint-plugin-react-refresh";
+import { backendGuardrails, webGuardrails } from "./guardrails.js";
 
 const ignores = {
   ignores: ["dist/", "node_modules/", ".turbo/", "coverage/"],
@@ -46,7 +47,8 @@ export const react = tseslint.config(
         { allowConstantExport: true },
       ],
     },
-  }
+  },
+  ...webGuardrails()
 );
 
 export const nestjs = tseslint.config(
@@ -66,5 +68,6 @@ export const nestjs = tseslint.config(
       "@typescript-eslint/explicit-function-return-type": "off",
       "@typescript-eslint/explicit-module-boundary-types": "off",
     },
-  }
+  },
+  ...backendGuardrails()
 );

@@ -28,6 +28,8 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm turbo lint
+      - name: Tenant scope check
+        run: pnpm check:tenant-scope
 
   typecheck:
     name: Typecheck
