@@ -1,4 +1,8 @@
-import { InvoiceDocumentError, reasonFromHttpStatus } from "../domain/invoice-document";
+import {
+  INVOICE_DOCUMENT_LIMITS,
+  InvoiceDocumentError,
+  reasonFromHttpStatus,
+} from "../domain/invoice-document";
 
 const DEFAULT_RETRY_AFTER_MS = 30_000;
 
@@ -33,6 +37,12 @@ export async function fetchPdf(
     const reason = reasonFromHttpStatus(res.status);
     const retryAfterMs = reason === "rate_limited" ? parseRetryAfter(res.headers) : undefined;
     throw new InvoiceDocumentError(reason, res.status, retryAfterMs);
+  }
+
+  // Reject oversized documents before buffering them into memory.
+  const declaredBytes = Number(res.headers.get("content-length"));
+  if (Number.isFinite(declaredBytes) && declaredBytes > INVOICE_DOCUMENT_LIMITS.maxBytes) {
+    throw new InvoiceDocumentError("too_large", res.status);
   }
 
   try {

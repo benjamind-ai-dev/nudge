@@ -85,6 +85,21 @@ describe("QuickbooksInvoiceDocumentProvider", () => {
     expect(err.retryAfterMs).toBe(2000);
   });
 
+  it("rejects a declared oversized body without reading it", async () => {
+    const arrayBuffer = jest.fn();
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: new Headers({ "content-type": "application/pdf", "content-length": "20000000" }),
+      arrayBuffer,
+    });
+    const err = await reasonOf(
+      new QuickbooksInvoiceDocumentProvider(configFor("sandbox")).fetchDocument(args),
+    );
+    expect(err.reason).toBe("too_large");
+    expect(arrayBuffer).not.toHaveBeenCalled();
+  });
+
   it("maps an aborted request to timeout", async () => {
     fetchMock.mockRejectedValue(new DOMException("timed out", "TimeoutError"));
     const err = await reasonOf(

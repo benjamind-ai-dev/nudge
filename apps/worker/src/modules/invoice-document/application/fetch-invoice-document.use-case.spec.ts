@@ -113,7 +113,10 @@ describe("FetchInvoiceDocumentUseCase", () => {
     expect(fetchDocument.mock.calls[0][0].tokens.accessToken).toBe("fresh");
   });
 
-  it("refreshes and retries once after an auth failure", async () => {
+  it("refreshes and retries once after a 401", async () => {
+    findById
+      .mockResolvedValueOnce(makeConnection())
+      .mockResolvedValueOnce(makeConnection({ accessToken: "fresh" }));
     fetchDocument
       .mockRejectedValueOnce(new InvoiceDocumentError("auth", 401))
       .mockResolvedValueOnce(pdf());
@@ -121,14 +124,63 @@ describe("FetchInvoiceDocumentUseCase", () => {
     const outcome = await useCase.execute(makeInput());
 
     expect(refresh).toHaveBeenCalledTimes(1);
+    expect(fetchDocument.mock.calls[1][0].tokens.accessToken).toBe("fresh");
     expect(outcome.status).toBe("attached");
   });
 
-  it("fails with auth after two auth failures", async () => {
+  it("fails with auth after two 401s", async () => {
+    findById
+      .mockResolvedValueOnce(makeConnection())
+      .mockResolvedValueOnce(makeConnection({ accessToken: "fresh" }));
     fetchDocument.mockRejectedValue(new InvoiceDocumentError("auth", 401));
     const outcome = await useCase.execute(makeInput());
     expect(outcome).toMatchObject({ status: "failed", reason: "auth" });
     expect(fetchDocument).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not retry when the refresh was skipped and the token is unchanged", async () => {
+    fetchDocument.mockRejectedValue(new InvoiceDocumentError("auth", 401));
+    const outcome = await useCase.execute(makeInput());
+    expect(outcome).toMatchObject({ status: "failed", reason: "auth" });
+    expect(fetchDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not refresh on a 403 (permission problem, not a stale token)", async () => {
+    fetchDocument.mockRejectedValue(new InvoiceDocumentError("auth", 403));
+    const outcome = await useCase.execute(makeInput());
+    expect(outcome).toMatchObject({ status: "failed", reason: "auth" });
+    expect(refresh).not.toHaveBeenCalled();
+    expect(fetchDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns no_connection when the connection has no tenant id", async () => {
+    findById.mockResolvedValue(makeConnection({ externalTenantId: "" }));
+    const outcome = await useCase.execute(makeInput());
+    expect(outcome).toMatchObject({ status: "failed", reason: "no_connection" });
+    expect(fetchDocument).not.toHaveBeenCalled();
+  });
+
+  it("does not start another attempt once a slow refresh has used up the budget", async () => {
+    jest.useFakeTimers();
+    findById
+      .mockResolvedValueOnce(makeConnection())
+      .mockResolvedValueOnce(makeConnection({ accessToken: "fresh" }));
+    fetchDocument.mockRejectedValueOnce(new InvoiceDocumentError("auth", 401));
+    refresh.mockImplementation(async () => {
+      jest.setSystemTime(Date.now() + 20_000);
+    });
+
+    const outcome = await useCase.execute(makeInput());
+
+    expect(outcome).toMatchObject({ status: "failed", reason: "auth" });
+    expect(fetchDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives the first attempt the full 8s timeout", async () => {
+    const timeout = jest.spyOn(AbortSignal, "timeout");
+    fetchDocument.mockResolvedValue(pdf());
+    await useCase.execute(makeInput());
+    expect(timeout).toHaveBeenCalledWith(8000);
   });
 
   it("fails with auth when the refresh itself throws", async () => {

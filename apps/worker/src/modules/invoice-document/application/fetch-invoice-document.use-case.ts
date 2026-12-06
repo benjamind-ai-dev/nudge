@@ -18,6 +18,8 @@ import {
 } from "../domain/invoice-document";
 
 const PRE_FLIGHT_REFRESH_WINDOW_MS = 5 * 60_000;
+// Don't start an attempt with less time than this left in the budget.
+const MIN_ATTEMPT_MS = 1_000;
 const RETRYABLE: ReadonlySet<AttachmentFailureReason> = new Set([
   "rate_limited",
   "timeout",
@@ -73,8 +75,15 @@ export class FetchInvoiceDocumentUseCase {
         if (!conn) return fail("auth");
       }
 
+      let lastReason: AttachmentFailureReason = "timeout";
       for (let attempt = 1; ; attempt++) {
-        const result = await this.attempt(provider, conn, input, attempt);
+        // Every attempt (including after a token refresh) shares one total
+        // budget, so a slow ERP or refresh can't hold the send job past it.
+        const remainingMs = INVOICE_DOCUMENT_LIMITS.totalBudgetMs - elapsed();
+        if (remainingMs < MIN_ATTEMPT_MS) return fail(attempt === 1 ? "timeout" : lastReason);
+        const timeoutMs = Math.min(INVOICE_DOCUMENT_LIMITS.attemptTimeoutMs, remainingMs);
+
+        const result = await this.attempt(provider, conn, input, attempt, timeoutMs);
         if (!(result instanceof InvoiceDocumentError)) {
           const invalid = validateDocument(result);
           if (invalid) return fail(invalid);
@@ -91,12 +100,19 @@ export class FetchInvoiceDocumentUseCase {
         }
 
         const { reason } = result;
-        const canRetry = reason === "auth" || RETRYABLE.has(reason);
+        lastReason = reason;
+        // Only a 401 means the token is stale; a 403 is a permission problem
+        // that a refresh (and token rotation) can't fix.
+        const refreshable = reason === "auth" && result.httpStatus === 401;
+        const canRetry = refreshable || RETRYABLE.has(reason);
         if (!canRetry || attempt >= INVOICE_DOCUMENT_LIMITS.maxAttempts) return fail(reason);
 
-        if (reason === "auth") {
+        if (refreshable) {
+          const previousToken = conn.accessToken;
           conn = await this.refresh(conn.id ?? input.connectionId, input);
-          if (!conn) return fail("auth");
+          // A skipped refresh (another worker holds the lock) leaves the old
+          // token in place; retrying with it would just 401 again.
+          if (!conn || conn.accessToken === previousToken) return fail("auth");
           continue;
         }
 
@@ -107,13 +123,11 @@ export class FetchInvoiceDocumentUseCase {
                 INVOICE_DOCUMENT_LIMITS.maxRateLimitWaitMs,
               )
             : 0;
-        if (
-          elapsed() + waitMs + INVOICE_DOCUMENT_LIMITS.attemptTimeoutMs >
-          INVOICE_DOCUMENT_LIMITS.totalBudgetMs
-        ) {
+        if (elapsed() + waitMs + MIN_ATTEMPT_MS > INVOICE_DOCUMENT_LIMITS.totalBudgetMs) {
           return fail(reason);
         }
-        // Bounded in-job backoff (≤3s) inside a single send, same pattern as invoice sync.
+        // Bounded in-job backoff (≤3s) inside one send, not job scheduling;
+        // same pattern as invoice sync's rate-limit pause.
         if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
       }
     } catch {
@@ -126,6 +140,7 @@ export class FetchInvoiceDocumentUseCase {
     conn: Connection,
     input: FetchInvoiceDocumentInput,
     attempt: number,
+    timeoutMs: number,
   ) {
     const started = Date.now();
     try {
@@ -137,7 +152,7 @@ export class FetchInvoiceDocumentUseCase {
         },
         tenantId: conn.externalTenantId,
         externalId: input.externalId,
-        signal: AbortSignal.timeout(INVOICE_DOCUMENT_LIMITS.attemptTimeoutMs),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       this.logger.log({
         msg: "Invoice document fetched",
@@ -180,6 +195,8 @@ export class FetchInvoiceDocumentUseCase {
     if (conn.businessId !== input.businessId) return null;
     if (conn.provider !== input.provider) return null;
     if (conn.status !== "connected") return null;
+    // A missing realm/tenant id would build a malformed ERP URL.
+    if (!conn.externalTenantId) return null;
     return conn;
   }
 
