@@ -1,5 +1,6 @@
 import { Test } from "@nestjs/testing";
 import { INestApplication } from "@nestjs/common";
+import { ThrottlerStorage, ThrottlerStorageService } from "@nestjs/throttler";
 import { PrismaClient } from "@nudge/database";
 import { randomUUID } from "crypto";
 import request from "supertest";
@@ -16,6 +17,7 @@ describe("Connections E2E", () => {
   // beforeEach so every run gets a fresh row, avoiding the
   // users_clerk_user_id_key unique-constraint collisions across re-runs.
   let stubClerkUserId = "";
+  const throttlerStorage = new ThrottlerStorageService();
 
   const qbMock = {
     name: "quickbooks" as const,
@@ -40,6 +42,11 @@ describe("Connections E2E", () => {
       .useValue(qbMock)
       .overrideProvider(XeroOAuthProvider)
       .useValue(xeroMock)
+      // Fresh in-memory rate-limit store per run. The real store is the shared local
+      // Redis, where the AUTH bucket (10/min per IP) carried hits over from earlier or
+      // parallel runs and turned these tests into intermittent 429s.
+      .overrideProvider(ThrottlerStorage)
+      .useValue(throttlerStorage)
       .compile();
 
     app = module.createNestApplication();
@@ -59,6 +66,7 @@ describe("Connections E2E", () => {
   afterAll(async () => {
     await prisma.$disconnect();
     await app.close();
+    throttlerStorage.onApplicationShutdown(); // clears its expiry timers
   });
 
   beforeEach(async () => {
