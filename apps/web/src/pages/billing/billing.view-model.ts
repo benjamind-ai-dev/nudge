@@ -1,24 +1,28 @@
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
-import { useQueryClient } from "@tanstack/react-query";
-import { useBillingStatus, billingKeys } from "../../queries/use-billing";
-import { createCheckout, createPortal, type BillingPlan } from "../../api/billing.api";
+import {
+  useBillingStatus,
+  useCreateCheckout,
+  useCreatePortal,
+  useRefreshBillingStatus,
+} from "../../queries/use-billing";
+import type { BillingPlan } from "../../api/billing.api";
 
 export function useBillingViewModel() {
-  const queryClient = useQueryClient();
   const { data: status, isLoading, error } = useBillingStatus();
+  const checkout = useCreateCheckout();
+  const portal = useCreatePortal();
+  const refreshBillingStatus = useRefreshBillingStatus();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [isCheckingOut, setIsCheckingOut] = useState(false);
-  const [isOpeningPortal, setIsOpeningPortal] = useState(false);
 
   const redirectStatus = searchParams.get("status") as "success" | "cancelled" | null;
 
   useEffect(() => {
     if (searchParams.get("portal_return") === "1") {
-      void queryClient.invalidateQueries({ queryKey: billingKeys.status });
+      void refreshBillingStatus();
       setSearchParams((p) => { p.delete("portal_return"); return p; }, { replace: true });
     }
-  }, [searchParams, queryClient, setSearchParams]);
+  }, [searchParams, refreshBillingStatus, setSearchParams]);
 
   const hasActiveSubscription =
     status?.has_stripe_customer === true && status.status !== "canceled";
@@ -29,35 +33,43 @@ export function useBillingViewModel() {
       ? (status.plan ?? null)
       : null;
 
-  const handleCheckout = useCallback(async (plan: BillingPlan) => {
-    setIsCheckingOut(true);
-    try {
-      const result = await createCheckout(plan);
-      window.location.href = result.data.checkout_url;
-    } finally {
-      setIsCheckingOut(false);
-    }
-  }, []);
+  const [actionError, setActionError] = useState<string | null>(null);
 
+  const { mutateAsync: startCheckout } = checkout;
+  const handleCheckout = useCallback(
+    async (plan: BillingPlan) => {
+      setActionError(null);
+      try {
+        const result = await startCheckout(plan);
+        window.location.href = result.checkout_url;
+      } catch {
+        setActionError("We couldn't start checkout. Please try again in a moment.");
+      }
+    },
+    [startCheckout],
+  );
+
+  const { mutateAsync: openPortal } = portal;
   const handlePortal = useCallback(async () => {
-    setIsOpeningPortal(true);
+    setActionError(null);
     try {
-      const result = await createPortal();
-      window.location.href = result.data.portal_url;
-    } finally {
-      setIsOpeningPortal(false);
+      const result = await openPortal();
+      window.location.href = result.portal_url;
+    } catch {
+      setActionError("We couldn't open the billing portal. Please try again in a moment.");
     }
-  }, []);
+  }, [openPortal]);
 
   return {
     status,
     isLoading,
     error,
     redirectStatus,
+    actionError,
     hasActiveSubscription,
     currentPlanId,
-    isCheckingOut,
-    isOpeningPortal,
+    isCheckingOut: checkout.isPending,
+    isOpeningPortal: portal.isPending,
     handleCheckout,
     handlePortal,
   };

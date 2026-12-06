@@ -88,10 +88,17 @@ const backendImports = (layerPatterns = []) => ({
 
 const webImports = {
   paths: [
-    { name: "axios", message: "Use the api/client.ts fetch wrapper (forbidden.rule.md)." },
+    {
+      name: "axios",
+      message:
+        "Use the configured Axios client from api/client.ts (apiClient / http), never axios directly (forbidden.rule.md).",
+    },
   ],
   patterns: [deepRelative, crossApp],
 };
+// api/client.ts owns the one configured Axios instance (and its test mocks Axios).
+const webClientImports = { paths: [], patterns: [deepRelative, crossApp] };
+const WEB_API_CLIENT = ["**/src/api/client.ts", "**/src/api/client.test.ts"];
 
 // ---------- no-restricted-syntax ----------
 
@@ -117,6 +124,12 @@ const noReactUseContext = {
 const noLocalStorage = {
   selector: "MemberExpression[property.name='localStorage']",
   message: "No localStorage. Use Zustand or TanStack Query (forbidden.rule.md).",
+};
+const NO_FETCH_MESSAGE =
+  "No raw fetch in the web app. Call an api/*.api.ts function, which uses the Axios client in api/client.ts (forbidden.rule.md).";
+const noWindowFetch = {
+  selector: "MemberExpression[object.name=/^(window|globalThis|self)$/][property.name='fetch']",
+  message: NO_FETCH_MESSAGE,
 };
 
 // ---------- layers -> rule sets ----------
@@ -177,11 +190,20 @@ const webLayers = [
         noDefaultExport,
         noReactUseContext,
         noLocalStorage,
+        noWindowFetch,
       ],
       "no-restricted-globals": [
         "error",
         { name: "localStorage", message: noLocalStorage.message },
+        { name: "fetch", message: NO_FETCH_MESSAGE },
       ],
+    },
+  },
+  {
+    name: "api-client",
+    files: WEB_API_CLIENT,
+    rules: {
+      "no-restricted-imports": ["error", webClientImports],
     },
   },
 ];
@@ -195,6 +217,7 @@ function effectiveRules(layers, relFile) {
     if (layer.name === "non-config" && (isConfig || isSpec)) continue;
     if (layer.name === "application" && (!/\/modules\/[^/]+\/application\//.test(relFile) || isSpec)) continue;
     if (layer.name === "domain" && (!/\/modules\/[^/]+\/domain\//.test(relFile) || isSpec)) continue;
+    if (layer.name === "api-client" && !/(^|\/)src\/api\/client(\.test)?\.ts$/.test(relFile)) continue;
     Object.assign(out, layer.rules);
   }
   return out;

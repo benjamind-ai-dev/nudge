@@ -16,8 +16,8 @@ apps/web/src/
 ├── lib/
 │   └── utils.ts                        → clsx, cn helpers
 │
-├── api/                                 → Raw fetch functions (one per resource)
-│   ├── client.ts                        → Base fetch wrapper (auth headers, base URL, error handling)
+├── api/                                 → Endpoint functions (one file per resource)
+│   ├── client.ts                        → The one Axios instance (auth, base URL, timeout, ApiError)
 │   ├── invoices.api.ts                  → getInvoices(), getInvoice(), createInvoice()
 │   ├── customers.api.ts
 │   └── sequences.api.ts
@@ -60,7 +60,7 @@ The core architecture rule: **components don't do logic, view models don't do re
 
 | Layer | Does | Does NOT |
 |---|---|---|
-| `api/` | Raw fetch calls, request/response typing | State management, caching, React hooks |
+| `api/` | HTTP calls via `api/client.ts`, request/response typing | State management, caching, React hooks |
 | `queries/` | TanStack Query hooks wrapping `api/` functions | Business logic, data transformation |
 | `pages/*.view-model.ts` | ALL logic — state, derived data, callbacks, side effects | JSX, rendering, CSS |
 | `pages/*.page.tsx` | Connects view model to components (glue only) | Logic, useState, useEffect, useMemo |
@@ -134,7 +134,10 @@ export function InvoicesPage() {
 
 ## API Client
 
-- `api/client.ts` is the base fetch wrapper — handles auth headers (Clerk token), base URL, error parsing
+- `api/client.ts` owns the single configured Axios instance (`http`) and the `apiClient<T>(path, options)` helper. Interceptors add the Clerk bearer token; every failure becomes a typed `ApiError` (`status`, `code`: `http` | `network` | `timeout` | `cancelled`, `details`). Requests time out after `REQUEST_TIMEOUT_MS`.
+- A 401 is surfaced as an `ApiError`, not turned into a global sign-out: the API returns 401 "Caller not provisioned" during onboarding.
+- Retries come only from TanStack Query (`shouldRetryQuery`: no retry on 4xx or cancel), never from an Axios retry layer.
 - Each `api/*.api.ts` file exports plain async functions, one per endpoint
 - API functions return typed data, throw on error
-- Never call `fetch()` directly from components or view models
+- Only `api/client.ts` imports `axios`. Raw `fetch()` is banned in `apps/web` (lint-enforced).
+- Mutations get their own hook in `queries/` (`useCreateX`), never `api/` calls straight from a view model

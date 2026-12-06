@@ -28,14 +28,14 @@ Core principle: **components don't do logic, view models don't do rendering.**
 Page (.page.tsx)        → glue only: calls the view model, passes props to components
 ViewModel (.view-model.ts) → ALL logic: state, derived data, callbacks, side effects
 Query hooks (queries/)  → TanStack Query wrappers around api/ functions
-API functions (api/)    → typed fetch calls via client.ts
+API functions (api/)    → typed calls via the Axios client in client.ts
 Components (components/) → pure props → JSX, zero logic
 Stores (stores/)        → Zustand, client-only UI state
 ```
 
 | Layer | Does | Never |
 |---|---|---|
-| `api/*.api.ts` | fetch via `client.ts`, typed req/res | state, hooks, caching |
+| `api/*.api.ts` | HTTP via `client.ts` (Axios), typed req/res | state, hooks, caching |
 | `queries/use-*.ts` | TanStack Query hooks | business logic, transforms |
 | `*.view-model.ts` | state, derived data, callbacks, effects | JSX, CSS |
 | `*.page.tsx` | wire view model → components | useState/useEffect/useMemo, logic |
@@ -58,7 +58,7 @@ apps/web/src/
 
 ## Layer 1 — API function
 
-`client.ts` exports a single generic function — **`apiClient<T>(path, options?: RequestInit)`**. There are NO `.get`/`.post` method helpers and NO automatic query-string/`params` serialization. Build query strings with `URLSearchParams`; pass `method`/`body` via `RequestInit`. Every endpoint returns the envelope **`{ data: T }`** (lists are `{ data: T[] }`; paginated endpoints add their own `pagination` field — endpoint-specific, not universal).
+`client.ts` owns the one configured Axios instance (`http`: Clerk bearer token, base URL, timeout, typed `ApiError` with `status`/`code`/`details`) and exports **`apiClient<T>(path, options?: RequestInit)`** on top of it. Use `apiClient`; build query strings with `URLSearchParams`; pass `method`/`body`/`signal` via `RequestInit`. Only `client.ts` imports `axios`. Every endpoint returns the envelope **`{ data: T }`** (lists are `{ data: T[] }`; paginated endpoints add their own `pagination` field — endpoint-specific, not universal).
 
 ```ts
 // api/customers.api.ts
@@ -107,7 +107,7 @@ export function assignTier(
 
 Rules:
 - Plain functions, one per endpoint. No React, no state.
-- Call `apiClient<T>(path, options)` — single generic fn. Build query strings with `URLSearchParams`. Never raw `fetch`. Never `axios`.
+- Call `apiClient<T>(path, options)` — single generic fn. Build query strings with `URLSearchParams`. Never raw `fetch`. Never import `axios` outside `client.ts`.
 - Every response is `{ data: T }`. Type the return as `Promise<{ data: T }>`.
 - Co-locate response types in the api file unless they already live in `@nudge/shared`.
 - Return typed data; `apiClient` throws on non-2xx.
@@ -405,7 +405,7 @@ Rules (see `.claude/rules/testing.rule.md`):
 | `useState`/`useEffect` in a page or component for data | Move to the view model |
 | Logic/derived data in the page | Move to the view model; page is glue only |
 | Raw `fetch()` in a component or view model | Use an `api/*.api.ts` function |
-| `axios` in the frontend | Use `client.ts` |
+| Importing `axios` outside `client.ts` | Use `apiClient` from `client.ts` |
 | Query hook doing data transforms | Transform in the view model |
 | Spreading the whole view model into a component | Pass explicit, typed props |
 | `localStorage` for state | Zustand (with persist middleware if needed) |
