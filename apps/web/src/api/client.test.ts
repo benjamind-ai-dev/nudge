@@ -140,9 +140,49 @@ describe("apiClient", () => {
 
   it("maps a timeout to code 'timeout' with status 0", async () => {
     mockAdapter((config) => {
-      throw new AxiosError("timeout of 20000ms exceeded", "ECONNABORTED", config);
+      throw new AxiosError("timeout of 20000ms exceeded", "ETIMEDOUT", config);
     });
     await expect(apiClient("/slow")).rejects.toMatchObject({ code: "timeout", status: 0 });
+  });
+
+  it("maps a browser abort (ECONNABORTED, e.g. navigating away) to 'cancelled', not a timeout", async () => {
+    mockAdapter((config) => {
+      throw new AxiosError("Request aborted", "ECONNABORTED", config);
+    });
+    await expect(apiClient("/left")).rejects.toMatchObject({ code: "cancelled", status: 0 });
+  });
+
+  it("times out reads but gives writes no client timeout (avoids duplicate submits)", async () => {
+    const adapter = mockAdapter({ status: 200 });
+    await apiClient("/v1/enroll", { method: "POST", body: "{}" });
+    expect(sentConfig(adapter).timeout).toBe(0);
+    expect(sentConfig(adapter).transitional?.clarifyTimeoutError).toBe(true);
+  });
+
+  it("joins a NestJS string[] message", async () => {
+    mockAdapter({ status: 400, data: { message: ["a is required", "b must be a number"] } });
+    await expect(apiClient("/test")).rejects.toThrow("a is required, b must be a number");
+  });
+
+  it("maps a non-transport failure (token getter throws) to code 'unknown'", async () => {
+    setTokenGetter(async () => {
+      throw new Error("Clerk not loaded");
+    });
+    mockAdapter({ status: 200 });
+    await expect(apiClient("/test")).rejects.toMatchObject({
+      code: "unknown",
+      message: "Clerk not loaded",
+    });
+  });
+
+  it("accepts header pairs and Headers instances", async () => {
+    const adapter = mockAdapter({ status: 200 });
+    await apiClient("/test", { headers: [["X-Idempotency-Key", "k1"]] });
+    expect(sentHeader(adapter, "X-Idempotency-Key")).toBe("k1");
+
+    const adapter2 = mockAdapter({ status: 200 });
+    await apiClient("/test", { headers: new Headers({ "X-Idempotency-Key": "k2" }) });
+    expect(sentHeader(adapter2, "X-Idempotency-Key")).toBe("k2");
   });
 
   it("maps a network failure to code 'network' with status 0", async () => {
@@ -175,8 +215,9 @@ describe("shouldRetryQuery", () => {
     expect(shouldRetryQuery(0, new ApiError("Bad Request", 400))).toBe(false);
   });
 
-  it("never retries a cancelled request", () => {
+  it("never retries a cancelled request or a non-transport failure", () => {
     expect(shouldRetryQuery(0, new ApiError("Request cancelled", 0, { code: "cancelled" }))).toBe(false);
+    expect(shouldRetryQuery(0, new ApiError("Clerk not loaded", 0, { code: "unknown" }))).toBe(false);
   });
 
   it("retries server, timeout and network errors up to 2 times", () => {

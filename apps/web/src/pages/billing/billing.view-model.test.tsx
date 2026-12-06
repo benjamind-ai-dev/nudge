@@ -135,6 +135,26 @@ describe("useBillingViewModel", () => {
     expect(refreshBillingStatus).toHaveBeenCalledTimes(1);
   });
 
+  it("shows an error instead of rejecting when checkout fails", async () => {
+    Object.defineProperty(window, "location", { value: { href: "" }, writable: true });
+    checkoutMutateAsync.mockRejectedValue(new Error("API error: 500"));
+
+    const { result } = renderHook(() => useBillingViewModel(), { wrapper });
+    await act(() => result.current.handleCheckout("starter"));
+
+    expect(result.current.actionError).toMatch(/couldn't start checkout/);
+    expect(window.location.href).toBe("");
+  });
+
+  it("shows an error instead of rejecting when the portal fails", async () => {
+    portalMutateAsync.mockRejectedValue(new Error("Network error"));
+
+    const { result } = renderHook(() => useBillingViewModel(), { wrapper });
+    await act(() => result.current.handlePortal());
+
+    expect(result.current.actionError).toMatch(/billing portal/);
+  });
+
   it("handlePortal redirects to portal URL", async () => {
     Object.defineProperty(window, "location", {
       value: { href: "" },

@@ -31,6 +31,11 @@ export function BillingPage() {
           Checkout cancelled. No changes were made.
         </div>
       )}
+      {vm.actionError && (
+        <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+          {vm.actionError}
+        </div>
+      )}
 
       {vm.isLoading ? (
         <div className="text-sm text-muted-foreground">Loading billing status…</div>

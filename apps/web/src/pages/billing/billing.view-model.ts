@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import {
   useBillingStatus,
@@ -33,19 +33,31 @@ export function useBillingViewModel() {
       ? (status.plan ?? null)
       : null;
 
+  const [actionError, setActionError] = useState<string | null>(null);
+
   const { mutateAsync: startCheckout } = checkout;
   const handleCheckout = useCallback(
     async (plan: BillingPlan) => {
-      const result = await startCheckout(plan);
-      window.location.href = result.checkout_url;
+      setActionError(null);
+      try {
+        const result = await startCheckout(plan);
+        window.location.href = result.checkout_url;
+      } catch {
+        setActionError("We couldn't start checkout. Please try again in a moment.");
+      }
     },
     [startCheckout],
   );
 
   const { mutateAsync: openPortal } = portal;
   const handlePortal = useCallback(async () => {
-    const result = await openPortal();
-    window.location.href = result.portal_url;
+    setActionError(null);
+    try {
+      const result = await openPortal();
+      window.location.href = result.portal_url;
+    } catch {
+      setActionError("We couldn't open the billing portal. Please try again in a moment.");
+    }
   }, [openPortal]);
 
   return {
@@ -53,6 +65,7 @@ export function useBillingViewModel() {
     isLoading,
     error,
     redirectStatus,
+    actionError,
     hasActiveSubscription,
     currentPlanId,
     isCheckingOut: checkout.isPending,

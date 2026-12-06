@@ -2,7 +2,9 @@ import axios, { AxiosHeaders, isAxiosError, isCancel, type AxiosError } from "ax
 
 const BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:3000";
 
-/** Requests that hang longer than this fail as `timeout` instead of spinning forever. */
+/** Reads (GET) that hang longer than this fail as `timeout` instead of spinning
+ *  forever. Writes get no client timeout: the server keeps working after the
+ *  client gives up, so timing out a POST invites a duplicate click. */
 export const REQUEST_TIMEOUT_MS = 20_000;
 
 type TokenGetter = () => Promise<string | null>;
@@ -13,7 +15,7 @@ export function setTokenGetter(fn: TokenGetter): void {
   tokenGetter = fn;
 }
 
-export type ApiErrorCode = "http" | "network" | "timeout" | "cancelled";
+export type ApiErrorCode = "http" | "network" | "timeout" | "cancelled" | "unknown";
 
 /** Error thrown for every failed request. Carries the HTTP status so callers
  *  (and the TanStack Query retry policy) can branch on it — notably to STOP
@@ -45,7 +47,7 @@ export class ApiError extends Error {
  */
 export function shouldRetryQuery(failureCount: number, error: unknown): boolean {
   if (error instanceof ApiError) {
-    if (error.code === "cancelled") return false;
+    if (error.code === "cancelled" || error.code === "unknown") return false;
     if (error.status >= 400 && error.status < 500) return false;
   }
   return failureCount < 2;
@@ -54,7 +56,6 @@ export function shouldRetryQuery(failureCount: number, error: unknown): boolean 
 /** The single configured HTTP client for the web app. */
 export const http = axios.create({
   baseURL: BASE_URL,
-  timeout: REQUEST_TIMEOUT_MS,
   headers: { "Content-Type": "application/json" },
 });
 
@@ -84,24 +85,41 @@ interface ErrorEnvelope {
 function toApiError(error: unknown): ApiError {
   if (error instanceof ApiError) return error;
   if (isCancel(error)) return new ApiError("Request cancelled", 0, { code: "cancelled" });
+  // Not from the transport (e.g. Clerk getToken() rejecting in the request
+  // interceptor): don't dress it up as a retryable network blip.
   if (!isAxiosError(error)) {
     return new ApiError(error instanceof Error ? error.message : "Request failed", 0, {
-      code: "network",
+      code: "unknown",
     });
   }
 
   const axiosError = error as AxiosError<ErrorEnvelope>;
-  if (axiosError.code === "ECONNABORTED" || axiosError.code === "ETIMEDOUT") {
+  // With clarifyTimeoutError a real timeout is ETIMEDOUT; ECONNABORTED is then a
+  // browser-side abort (navigation away), not a timeout.
+  if (axiosError.code === "ETIMEDOUT") {
     return new ApiError("Request timed out", 0, { code: "timeout" });
+  }
+  if (axiosError.code === "ECONNABORTED") {
+    return new ApiError("Request aborted", 0, { code: "cancelled" });
   }
   if (!axiosError.response) {
     return new ApiError("Network error", 0, { code: "network" });
   }
 
   const { status, data } = axiosError.response;
-  const message =
-    typeof data?.message === "string" && data.message ? data.message : `API error: ${status}`;
-  return new ApiError(message, status, { details: data?.details });
+  return new ApiError(serverMessage(data?.message) ?? `API error: ${status}`, status, {
+    details: data?.details,
+  });
+}
+
+/** NestJS can send `message` as a string or a string[] (validation errors). */
+function serverMessage(message: unknown): string | null {
+  if (typeof message === "string" && message) return message;
+  if (Array.isArray(message)) {
+    const parts = message.filter((m): m is string => typeof m === "string" && m.length > 0);
+    if (parts.length) return parts.join(", ");
+  }
+  return null;
 }
 
 /**
@@ -111,12 +129,16 @@ function toApiError(error: unknown): ApiError {
  * an empty (204) response.
  */
 export async function apiClient<T>(path: string, options?: RequestInit): Promise<T> {
+  const method = (options?.method ?? "GET").toUpperCase();
   const response = await http.request<T>({
     url: path,
-    method: options?.method ?? "GET",
+    method,
     data: options?.body ?? undefined,
-    headers: options?.headers as Record<string, string> | undefined,
+    // Normalizes every HeadersInit shape (object, Headers, [k, v][] pairs).
+    headers: options?.headers ? Object.fromEntries(new Headers(options.headers)) : undefined,
     signal: options?.signal ?? undefined,
+    timeout: method === "GET" ? REQUEST_TIMEOUT_MS : 0,
+    transitional: { clarifyTimeoutError: true },
   });
 
   if (response.status === 204 || response.data === "" || response.data === undefined) {
