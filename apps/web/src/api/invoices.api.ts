@@ -1,4 +1,4 @@
-import { apiClient } from "./client";
+import { apiClient, type RequestOptions } from "./client";
 
 export type InvoiceStatus =
   | "open"
@@ -56,15 +56,9 @@ export interface StartFollowUpResult {
 
 export function listInvoices(
   params: ListInvoicesParams,
+  opts: RequestOptions = {},
 ): Promise<{ data: InvoiceListItem[]; pagination: InvoicePagination }> {
-  const qs = new URLSearchParams({ businessId: params.businessId });
-  if (params.customerId) qs.set("customerId", params.customerId);
-  if (params.limit !== undefined) qs.set("limit", String(params.limit));
-  if (params.cursor) qs.set("cursor", params.cursor);
-  if (params.status) qs.set("status", params.status);
-  if (params.sortBy) qs.set("sortBy", params.sortBy);
-  if (params.sortOrder) qs.set("sortOrder", params.sortOrder);
-  return apiClient(`/v1/invoices?${qs}`);
+  return apiClient("/v1/invoices", { ...opts, params: { ...params } });
 }
 
 export interface StartFollowUpBody {
@@ -79,10 +73,9 @@ export function startFollowUp(
   businessId: string,
   body?: StartFollowUpBody,
 ): Promise<{ data: StartFollowUpResult }> {
-  return apiClient(`/v1/invoices/${invoiceId}/start-follow-up?businessId=${businessId}`, {
+  return apiClient(`/v1/invoices/${invoiceId}/start-follow-up`, {
     method: "POST",
-    ...(body !== undefined
-      ? { body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }
-      : {}),
+    params: { businessId },
+    body,
   });
 }

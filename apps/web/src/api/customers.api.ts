@@ -1,4 +1,4 @@
-import { apiClient } from "./client";
+import { apiClient, type RequestOptions } from "./client";
 
 export interface RelationshipTierSummary {
   id: string;
@@ -39,11 +39,11 @@ export interface GetCustomersParams {
 
 export function getCustomers(
   params: GetCustomersParams,
+  opts: RequestOptions = {},
 ): Promise<{ data: CustomerListItem[]; pagination: CustomerListPagination }> {
-  const qs = new URLSearchParams({ businessId: params.businessId });
-  if (params.search) qs.set("search", params.search);
-  if (params.hasOverdue) qs.set("hasOverdue", "true");
-  if (params.limit !== undefined) qs.set("limit", String(params.limit));
-  if (params.page !== undefined) qs.set("page", String(params.page));
-  return apiClient(`/v1/customers?${qs.toString()}`);
+  return apiClient("/v1/customers", {
+    ...opts,
+    // hasOverdue is a flag: only sent when true, as before.
+    params: { ...params, hasOverdue: params.hasOverdue || undefined },
+  });
 }

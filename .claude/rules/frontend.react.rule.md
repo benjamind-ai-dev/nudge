@@ -138,6 +138,9 @@ export function InvoicesPage() {
 - A 401 is surfaced as an `ApiError`, not turned into a global sign-out: the API returns 401 "Caller not provisioned" during onboarding.
 - Retries come only from TanStack Query (`shouldRetryQuery`: no retry on 4xx or cancel), never from an Axios retry layer.
 - Each `api/*.api.ts` file exports plain async functions, one per endpoint
+- Query strings go through `params` (never hand-built `?a=${b}` or `URLSearchParams`); bodies are plain objects (never `JSON.stringify`)
+- GET functions take a trailing `opts: RequestOptions = {}` and pass it to `apiClient`, so query hooks can forward TanStack's `signal`: `queryFn: ({ signal }) => getX(id, { signal })`
+- TanStack hooks and `api/*.api` value imports are allowed only in `queries/` (lint-enforced; type imports are fine anywhere)
 - API functions return typed data, throw on error
 - Only `api/client.ts` imports `axios`. Raw `fetch()` is banned in `apps/web` (lint-enforced).
 - Mutations get their own hook in `queries/` (`useCreateX`), never `api/` calls straight from a view model

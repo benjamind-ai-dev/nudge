@@ -1,4 +1,4 @@
-import { apiClient } from "./client";
+import { apiClient, type RequestOptions } from "./client";
 
 export interface SequenceSummary {
   id: string;
@@ -14,12 +14,15 @@ export interface SequenceSummary {
   inUseReason: "running" | "assigned" | "history" | null;
 }
 
-export function getSequences(businessId: string): Promise<{ data: SequenceSummary[] }> {
-  return apiClient(`/v1/sequences?businessId=${businessId}`);
+export function getSequences(
+  businessId: string,
+  opts: RequestOptions = {},
+): Promise<{ data: SequenceSummary[] }> {
+  return apiClient("/v1/sequences", { ...opts, params: { businessId } });
 }
 
 export function deleteSequence(id: string, businessId: string): Promise<void> {
-  return apiClient(`/v1/sequences/${id}?businessId=${businessId}`, { method: "DELETE" });
+  return apiClient(`/v1/sequences/${id}`, { method: "DELETE", params: { businessId } });
 }
 
 export type CreateSequenceStep = {
@@ -51,7 +54,7 @@ export interface SequenceWithSteps extends SequenceSummary {
 }
 
 export function createSequence(input: CreateSequenceInput): Promise<{ data: SequenceWithSteps }> {
-  return apiClient(`/v1/sequences`, { method: "POST", body: JSON.stringify(input) });
+  return apiClient("/v1/sequences", { method: "POST", body: input });
 }
 
 export interface EnrollResult {
@@ -72,9 +75,10 @@ export function enrollInvoices(
   businessId: string,
   invoiceIds: string[],
 ): Promise<{ data: EnrollResult }> {
-  return apiClient(`/v1/sequences/${sequenceId}/enroll?businessId=${businessId}`, {
+  return apiClient(`/v1/sequences/${sequenceId}/enroll`, {
+    params: { businessId },
     method: "POST",
-    body: JSON.stringify({ invoiceIds }),
+    body: { invoiceIds },
   });
 }
 
@@ -83,25 +87,30 @@ export function attachCustomer(
   businessId: string,
   customerId: string,
 ): Promise<{ data: AttachCustomerResult }> {
-  return apiClient(`/v1/sequences/${sequenceId}/attach-customer?businessId=${businessId}`, {
+  return apiClient(`/v1/sequences/${sequenceId}/attach-customer`, {
+    params: { businessId },
     method: "POST",
-    body: JSON.stringify({ customerId }),
+    body: { customerId },
   });
 }
 
-export function getSequence(id: string, businessId: string): Promise<{ data: SequenceWithSteps }> {
-  return apiClient(`/v1/sequences/${id}?businessId=${businessId}`);
+export function getSequence(
+  id: string,
+  businessId: string,
+  opts: RequestOptions = {},
+): Promise<{ data: SequenceWithSteps }> {
+  return apiClient(`/v1/sequences/${id}`, { ...opts, params: { businessId } });
 }
 
 export function pauseSequence(id: string, businessId: string): Promise<{ data: SequenceSummary }> {
-  return apiClient(`/v1/sequences/${id}/pause?businessId=${businessId}`, { method: "POST" });
+  return apiClient(`/v1/sequences/${id}/pause`, { method: "POST", params: { businessId } });
 }
 
 export function activateSequence(
   id: string,
   businessId: string,
 ): Promise<{ data: SequenceSummary }> {
-  return apiClient(`/v1/sequences/${id}/activate?businessId=${businessId}`, { method: "POST" });
+  return apiClient(`/v1/sequences/${id}/activate`, { method: "POST", params: { businessId } });
 }
 
 export function detachCustomer(
@@ -109,9 +118,10 @@ export function detachCustomer(
   businessId: string,
   customerId: string,
 ): Promise<{ data: { detached: boolean; stoppedRuns: number } }> {
-  return apiClient(`/v1/sequences/${id}/detach-customer?businessId=${businessId}`, {
+  return apiClient(`/v1/sequences/${id}/detach-customer`, {
+    params: { businessId },
     method: "POST",
-    body: JSON.stringify({ customerId }),
+    body: { customerId },
   });
 }
 
@@ -122,6 +132,6 @@ export function replaceSequence(
 ): Promise<{ data: SequenceWithSteps }> {
   return apiClient(`/v1/sequences/${id}`, {
     method: "PUT",
-    body: JSON.stringify({ businessId, name: input.name, steps: input.steps }),
+    body: { businessId, name: input.name, steps: input.steps },
   });
 }

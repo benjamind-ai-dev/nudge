@@ -1,4 +1,4 @@
-import { apiClient } from "./client";
+import { apiClient, type RequestOptions } from "./client";
 
 export type BillingPlan = "starter" | "growth" | "agency";
 
@@ -20,8 +20,8 @@ export interface BillingStatus {
   usage?: { seats: { used: number; max: number } };
 }
 
-export function getBillingStatus(): Promise<{ data: BillingStatus }> {
-  return apiClient<{ data: BillingStatus }>("/v1/billing/status");
+export function getBillingStatus(opts: RequestOptions = {}): Promise<{ data: BillingStatus }> {
+  return apiClient<{ data: BillingStatus }>("/v1/billing/status", opts);
 }
 
 export function createCheckout(
@@ -31,7 +31,7 @@ export function createCheckout(
     "/v1/billing/create-checkout",
     {
       method: "POST",
-      body: JSON.stringify({ plan }),
+      body: { plan },
     },
   );
 }

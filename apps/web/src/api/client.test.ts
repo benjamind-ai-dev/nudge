@@ -77,6 +77,30 @@ describe("apiClient", () => {
     expect(sentHeader(adapter, "Content-Type")).toBe("application/json");
   });
 
+  it("sends params as the query string, dropping undefined, null and empty values", async () => {
+    const adapter = mockAdapter({ status: 200 });
+
+    await apiClient("/v1/invoices", {
+      params: { businessId: "b1", limit: 20, hasOverdue: true, cursor: undefined, search: "", status: null },
+    });
+
+    const config = sentConfig(adapter);
+    expect(config.params).toEqual({ businessId: "b1", limit: 20, hasOverdue: true });
+    expect(http.getUri(config)).toMatch(/\/v1\/invoices\?businessId=b1&limit=20&hasOverdue=true$/);
+  });
+
+  it("URL-encodes param values", async () => {
+    const adapter = mockAdapter({ status: 200 });
+    await apiClient("/v1/customers", { params: { search: "a&b=c" } });
+    expect(http.getUri(sentConfig(adapter))).toContain("search=a%26b%3Dc");
+  });
+
+  it("serializes an object body to JSON", async () => {
+    const adapter = mockAdapter({ status: 200 });
+    await apiClient("/v1/templates", { method: "POST", body: { name: "Gentle", steps: [1] } });
+    expect(sentConfig(adapter).data).toBe('{"name":"Gentle","steps":[1]}');
+  });
+
   it("injects the Clerk token as a bearer header", async () => {
     setTokenGetter(async () => "test-token-123");
     const adapter = mockAdapter({ status: 200 });
