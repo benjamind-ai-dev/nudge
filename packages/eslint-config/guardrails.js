@@ -155,11 +155,19 @@ const noWindowFetch = {
   selector: "MemberExpression[object.name=/^(window|globalThis|self)$/][property.name='fetch']",
   message: NO_FETCH_MESSAGE,
 };
-// A queryFn must take TanStack's context so it can forward `signal` (abort on
-// unmount / key change). A bare `() =>` or a passed function reference can't.
+// A queryFn must forward TanStack's `signal` (abort on unmount / key change).
+// Flags: a function that never passes a `{ signal }` object on (also inside
+// `cond ? fn : skipToken`), and a bare function reference, which would receive
+// the whole query context. `skipToken` itself is allowed.
+const QUERY_FN_NO_SIGNAL =
+  ":function:not(:has(ObjectExpression Property[key.name='signal']))";
 const noQueryFnWithoutSignal = {
-  selector:
-    "Property[key.name='queryFn'][value.type=/^(Identifier|MemberExpression)$/], Property[key.name='queryFn'][value.params.length=0]",
+  selector: [
+    `Property[key.name='queryFn'] > ${QUERY_FN_NO_SIGNAL}`,
+    `Property[key.name='queryFn'] > ConditionalExpression > ${QUERY_FN_NO_SIGNAL}`,
+    "Property[key.name='queryFn'][value.type='Identifier'][value.name!='skipToken']",
+    "Property[key.name='queryFn'][value.type='MemberExpression']",
+  ].join(", "),
   message:
     "queryFn must forward TanStack's abort signal: `queryFn: ({ signal }) => getX(..., { signal })` (frontend.react.rule.md).",
 };
