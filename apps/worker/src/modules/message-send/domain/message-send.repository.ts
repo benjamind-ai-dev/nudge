@@ -1,3 +1,8 @@
+import type {
+  AttachmentFailureReason,
+  AttachmentStatus,
+} from "../../invoice-document/domain/invoice-document";
+
 export const SINGLE_CHANNELS = ["email", "sms"] as const;
 export type SingleChannel = (typeof SINGLE_CHANNELS)[number];
 
@@ -19,6 +24,10 @@ export interface RunReadyToSend {
   runStatus: RunStatus;
   invoiceId: string;
   invoiceNumber: string | null;
+  invoiceProvider: string;
+  invoiceExternalId: string;
+  /** The business's connection for `invoiceProvider`, or null if none. */
+  connectionId: string | null;
   amountCents: number;
   balanceDueCents: number;
   dueDate: Date;
@@ -43,6 +52,7 @@ export interface RunReadyToSend {
   stepSmsBodyTemplate: string | null;
   stepIsOwnerAlert: boolean;
   stepIncludePaymentLink: boolean;
+  stepAttachInvoicePdf: boolean;
   stepTemplateSubject: string | null;
   stepTemplateBody: string | null;
   stepTemplateSignature: string | null;
@@ -74,6 +84,15 @@ export interface CreateMessageData {
   status: MessageStatus;
   externalMessageId: string | null;
   sentAt: Date | null;
+  /** Null for SMS. */
+  attachment: MessageAttachmentRecord | null;
+}
+
+export interface MessageAttachmentRecord {
+  status: AttachmentStatus;
+  reason: AttachmentFailureReason | null;
+  bytes: number | null;
+  fetchMs: number | null;
 }
 
 export interface UpdateMessageStatusData {
@@ -82,6 +101,8 @@ export interface UpdateMessageStatusData {
   status: MessageStatus;
   externalMessageId: string | null;
   sentAt: Date | null;
+  /** Set only when the attachment outcome changed after the row was created. */
+  attachment?: MessageAttachmentRecord;
 }
 
 export interface MessageSendRepository {
