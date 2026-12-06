@@ -17,9 +17,9 @@ import {
 } from "../domain/invoice-sync.provider";
 import { joinDescriptions } from "../domain/provider-mapping";
 
-const PROD_BASE = "https://quickbooks.api.intuit.com";
-const SANDBOX_BASE = "https://sandbox-quickbooks.api.intuit.com";
-const MINOR_VERSION = "73";
+export const QUICKBOOKS_PROD_BASE = "https://quickbooks.api.intuit.com";
+export const QUICKBOOKS_SANDBOX_BASE = "https://sandbox-quickbooks.api.intuit.com";
+export const MINOR_VERSION = "73";
 const DEFAULT_RETRY_AFTER_MS = 30_000;
 
 type QBInvoice = {
@@ -62,7 +62,7 @@ export class QuickbooksInvoiceSyncProvider implements InvoiceSyncProvider {
 
   private baseUrl(): string {
     const env = this.config.get("QUICKBOOKS_ENVIRONMENT", { infer: true });
-    return env === "production" ? PROD_BASE : SANDBOX_BASE;
+    return env === "production" ? QUICKBOOKS_PROD_BASE : QUICKBOOKS_SANDBOX_BASE;
   }
 
   async fetchPage(args: InvoiceSyncFetchArgs): Promise<InvoiceSyncPage> {
