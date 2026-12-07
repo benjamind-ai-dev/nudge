@@ -15,8 +15,7 @@ function replyTarget(overrides: Partial<ReplyTarget> = {}): ReplyTarget {
   return {
     messageId: TAGGED_ID,
     businessId: "biz-A",
-    runId: "run-A",
-    runActive: true,
+    customerId: "cust-A",
     companyName: "Midwest Plastics",
     recipientEmail: "john@midwest.example.com",
     ...overrides,
@@ -25,6 +24,7 @@ function replyTarget(overrides: Partial<ReplyTarget> = {}): ReplyTarget {
 
 function makeDeps(overrides: {
   runs?: Array<{ runId: string; businessId: string; companyName: string }>;
+  customerRuns?: Array<{ runId: string; businessId: string; companyName: string }>;
   sentMessage?: { id: string; businessId: string } | null;
   replyTarget?: ReplyTarget | null;
   ownerEmail?: string | null;
@@ -33,6 +33,7 @@ function makeDeps(overrides: {
 } = {}) {
   const customerRepo: jest.Mocked<ResendEventsCustomerRepository> = {
     findActiveRunsByContactEmail: jest.fn().mockResolvedValue(overrides.runs ?? []),
+    findActiveRunsForCustomer: jest.fn().mockResolvedValue(overrides.customerRuns ?? []),
   };
   const runRepo: jest.Mocked<ResendEventsSequenceRunRepository> = {
     stopRun: jest.fn().mockResolvedValue(undefined),
@@ -81,14 +82,16 @@ function makeDeps(overrides: {
 
 describe("HandleEmailReceivedUseCase", () => {
   describe("tagged reply (Reply-To carries the message id)", () => {
-    it("stops only the tagged run, even when the sender is a contact on other businesses' runs", async () => {
+    it("stops all of that customer's runs in that business only, never another business's", async () => {
       const deps = makeDeps({
         replyTarget: replyTarget(),
-        // Same client is also on business B's run: an untagged match would stop it too.
-        runs: [
-          { runId: "run-A", businessId: "biz-A", companyName: "Midwest Plastics" },
-          { runId: "run-B", businessId: "biz-B", companyName: "Midwest Plastics" },
+        // Two overdue invoices for this customer at business A.
+        customerRuns: [
+          { runId: "run-A1", businessId: "biz-A", companyName: "Midwest Plastics" },
+          { runId: "run-A2", businessId: "biz-A", companyName: "Midwest Plastics" },
         ],
+        // Same client is also on business B's run: an untagged match would stop it too.
+        runs: [{ runId: "run-B", businessId: "biz-B", companyName: "Midwest Plastics" }],
       });
 
       await deps.uc.execute({
@@ -98,9 +101,13 @@ describe("HandleEmailReceivedUseCase", () => {
       });
 
       expect(deps.messageRepo.findReplyTarget).toHaveBeenCalledWith(TAGGED_ID);
+      expect(deps.customerRepo.findActiveRunsForCustomer).toHaveBeenCalledWith("biz-A", "cust-A");
       expect(deps.customerRepo.findActiveRunsByContactEmail).not.toHaveBeenCalled();
-      expect(deps.runRepo.stopRun).toHaveBeenCalledTimes(1);
-      expect(deps.runRepo.stopRun).toHaveBeenCalledWith("run-A", "biz-A", "client_replied");
+      expect(deps.runRepo.stopRun).toHaveBeenCalledTimes(2);
+      expect(deps.runRepo.stopRun).toHaveBeenCalledWith("run-A1", "biz-A", "client_replied");
+      expect(deps.runRepo.stopRun).toHaveBeenCalledWith("run-A2", "biz-A", "client_replied");
+      expect(deps.runRepo.stopRun).not.toHaveBeenCalledWith("run-B", "biz-B", expect.anything());
+      expect(deps.messageRepo.markReplied).toHaveBeenCalledTimes(1);
       expect(deps.messageRepo.markReplied).toHaveBeenCalledWith(
         TAGGED_ID,
         "biz-A",
@@ -113,8 +120,11 @@ describe("HandleEmailReceivedUseCase", () => {
       expect(deps.emailService.send).toHaveBeenCalledTimes(1);
     });
 
-    it("still acts on the tagged run when a colleague replies from another address", async () => {
-      const deps = makeDeps({ replyTarget: replyTarget() });
+    it("still acts when a colleague replies from another address (the tag is signed)", async () => {
+      const deps = makeDeps({
+        replyTarget: replyTarget(),
+        customerRuns: [{ runId: "run-A1", businessId: "biz-A", companyName: "Midwest Plastics" }],
+      });
 
       await deps.uc.execute({
         fromEmail: "ap-team@midwest.example.com",
@@ -122,12 +132,13 @@ describe("HandleEmailReceivedUseCase", () => {
         replyToMessageId: TAGGED_ID,
       });
 
-      expect(deps.runRepo.stopRun).toHaveBeenCalledWith("run-A", "biz-A", "client_replied");
+      expect(deps.runRepo.stopRun).toHaveBeenCalledWith("run-A1", "biz-A", "client_replied");
     });
 
-    it("does nothing when the tagged run is no longer active (no fallback, no alert)", async () => {
+    it("does nothing when the customer has no active runs left (no fallback, no alert)", async () => {
       const deps = makeDeps({
-        replyTarget: replyTarget({ runActive: false }),
+        replyTarget: replyTarget(),
+        customerRuns: [],
         runs: [{ runId: "run-B", businessId: "biz-B", companyName: "Other" }],
       });
 

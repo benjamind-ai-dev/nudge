@@ -79,13 +79,7 @@ export class PrismaResendEventsMessageRepository
         id: true,
         businessId: true,
         recipientEmail: true,
-        sequenceRun: {
-          select: {
-            id: true,
-            status: true,
-            invoice: { select: { customer: { select: { companyName: true } } } },
-          },
-        },
+        customer: { select: { id: true, companyName: true } },
       },
     });
     if (!row) return null;
@@ -93,9 +87,8 @@ export class PrismaResendEventsMessageRepository
     return {
       messageId: row.id,
       businessId: row.businessId,
-      runId: row.sequenceRun.id,
-      runActive: row.sequenceRun.status === "active",
-      companyName: row.sequenceRun.invoice.customer.companyName,
+      customerId: row.customer.id,
+      companyName: row.customer.companyName,
       recipientEmail: row.recipientEmail,
     };
   }

@@ -148,7 +148,7 @@ export function OnboardingPage() {
               />
               <FieldHelper
                 error={vm.errors.senderEmail}
-                hint="When a client replies, Nudge stops the follow-up and emails you an alert."
+                hint="Alert steps in your sequences are sent here. Client replies stop the follow-up automatically."
               />
             </div>
 

@@ -122,6 +122,25 @@ describe("ResendEventsProcessor", () => {
     });
   });
 
+  it("finds the tag in Cc (reply-all) when To holds someone else", async () => {
+    const uc = makeUseCases();
+    const processor = new ResendEventsProcessor(uc.delivered, uc.opened, uc.clicked, uc.bounced, uc.complained, uc.failed, uc.received, config);
+    const id = "3f2b8c1e-9d4a-4e6f-8b2a-1c3d5e7f9a0b";
+
+    await processor.process(makeJob([{
+      type: "email.received",
+      created_at: "2024-01-01T00:00:00.000Z",
+      data: {
+        from: "customer@acme.com",
+        to: "owner@biz.com",
+        cc: [`AP <${buildReplyToAddress(INBOUND, id, SECRET)}>`],
+        text: "paid",
+      },
+    }]));
+
+    expect(uc.received.execute).toHaveBeenCalledWith(expect.objectContaining({ replyToMessageId: id }));
+  });
+
   it("ignores a forged tag (id without a valid signature) and passes null", async () => {
     const uc = makeUseCases();
     const processor = new ResendEventsProcessor(uc.delivered, uc.opened, uc.clicked, uc.bounced, uc.complained, uc.failed, uc.received, config);

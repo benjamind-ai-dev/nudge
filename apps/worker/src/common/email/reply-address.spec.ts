@@ -1,4 +1,9 @@
-import { bareAddress, buildReplyToAddress, extractReplyMessageId } from "./reply-address";
+import {
+  bareAddress,
+  buildReplyToAddress,
+  extractReplyMessageId,
+  recipientList,
+} from "./reply-address";
 
 const INBOUND = "replies@abc123.resend.app";
 const SECRET = "a".repeat(64);
@@ -72,6 +77,21 @@ describe("reply-address", () => {
     it("strips a display name", () => {
       expect(bareAddress("Acme AP <ap@acme.com>")).toBe("ap@acme.com");
       expect(bareAddress(" ap@acme.com ")).toBe("ap@acme.com");
+    });
+
+    it("uses the last angle-bracket group when the display name has brackets", () => {
+      expect(bareAddress('"Acme <AP Dept>" <ap@acme.com>')).toBe("ap@acme.com");
+    });
+  });
+
+  describe("recipientList", () => {
+    it("merges to/cc/bcc, arrays and comma-joined strings", () => {
+      expect(recipientList(["a@x.com"], "b@x.com, c@x.com", undefined, [" d@x.com "])).toEqual([
+        "a@x.com",
+        "b@x.com",
+        "c@x.com",
+        "d@x.com",
+      ]);
     });
   });
 });

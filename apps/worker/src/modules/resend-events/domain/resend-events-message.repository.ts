@@ -25,8 +25,7 @@ export interface SentEmailMessage {
 export interface ReplyTarget {
   messageId: string;
   businessId: string;
-  runId: string;
-  runActive: boolean;
+  customerId: string;
   companyName: string;
   recipientEmail: string | null;
 }

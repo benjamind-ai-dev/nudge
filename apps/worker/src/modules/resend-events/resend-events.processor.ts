@@ -2,7 +2,11 @@ import { Processor, WorkerHost } from "@nestjs/bullmq";
 import { Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { Env } from "../../common/config/env.schema";
-import { bareAddress, extractReplyMessageId } from "../../common/email/reply-address";
+import {
+  bareAddress,
+  extractReplyMessageId,
+  recipientList,
+} from "../../common/email/reply-address";
 import type { Job } from "bullmq";
 import { QUEUE_NAMES, type ResendEventsJobData } from "@nudge/shared";
 import { HandleEmailDeliveredUseCase } from "./application/handle-email-delivered.use-case";
@@ -19,8 +23,10 @@ interface ResendEvent {
   data: {
     email_id?: string;
     from?: string;
-    /** Resend sends an array (one recipient per event); tolerate a bare string. */
+    /** Resend sends arrays; tolerate bare or comma-joined strings. */
     to?: string[] | string;
+    cc?: string[] | string;
+    bcc?: string[] | string;
     text?: string;
     html?: string;
   };
@@ -126,7 +132,8 @@ export class ResendEventsProcessor extends WorkerHost {
           });
           break;
         }
-        const recipients = [event.data.to ?? []].flat();
+        // Reply-all can move our tagged address into Cc.
+        const recipients = recipientList(event.data.to, event.data.cc, event.data.bcc);
         const replyToMessageId = extractReplyMessageId(
           recipients,
           this.config.get("RESEND_INBOUND_ADDRESS", { infer: true }),

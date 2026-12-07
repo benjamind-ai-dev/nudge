@@ -39,4 +39,23 @@ export class PrismaResendEventsCustomerRepository
       companyName: run.invoice.customer.companyName,
     }));
   }
+
+  async findActiveRunsForCustomer(
+    businessId: string,
+    customerId: string,
+  ): Promise<ActiveRunForCustomer[]> {
+    const runs = await this.prisma.sequenceRun.findMany({
+      where: { status: "active", invoice: { businessId, customerId } },
+      select: {
+        id: true,
+        invoice: { select: { customer: { select: { companyName: true } } } },
+      },
+    });
+
+    return runs.map((run) => ({
+      runId: run.id,
+      businessId,
+      companyName: run.invoice.customer.companyName,
+    }));
+  }
 }

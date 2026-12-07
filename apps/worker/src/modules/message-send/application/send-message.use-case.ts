@@ -360,12 +360,16 @@ export class SendMessageUseCase {
     const notificationsEmail = this.config.get("NOTIFICATIONS_EMAIL", { infer: true });
     const email: SendEmailParams = {
       from: `${run.businessSenderName} <${notificationsEmail}>`,
-      // Tagged per message so a reply stops exactly this run (see reply-address.ts).
-      replyTo: buildReplyToAddress(
-        this.config.get("RESEND_INBOUND_ADDRESS", { infer: true }),
-        messageId,
-        this.config.get("ENCRYPTION_KEY", { infer: true }),
-      ),
+      // Client emails are tagged per message so a reply stops exactly this
+      // customer's runs (see reply-address.ts). Owner-alert steps go to the
+      // owner, whose reply must never count as the client replying: untagged.
+      replyTo: run.stepIsOwnerAlert
+        ? this.config.get("RESEND_INBOUND_ADDRESS", { infer: true })
+        : buildReplyToAddress(
+            this.config.get("RESEND_INBOUND_ADDRESS", { infer: true }),
+            messageId,
+            this.config.get("ENCRYPTION_KEY", { infer: true }),
+          ),
       to: recipientEmail,
       subject,
       html: body,

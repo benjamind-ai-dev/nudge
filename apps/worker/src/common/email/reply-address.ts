@@ -30,10 +30,19 @@ function splitAddress(address: string): { local: string; domain: string } | null
   return { local: address.slice(0, at), domain: address.slice(at + 1) };
 }
 
-/** Strips a display name: `"Acme" <a@b.com>` -> `a@b.com`. */
+/** Strips a display name: `"Acme <AP>" <a@b.com>` -> `a@b.com` (the last <...> wins). */
 export function bareAddress(value: string): string {
-  const match = value.match(/<([^>]+)>/);
-  return (match ? match[1] : value).trim();
+  const matches = [...value.matchAll(/<([^<>]+)>/g)];
+  return (matches.length ? matches[matches.length - 1][1] : value).trim();
+}
+
+/** Flattens recipient fields that may be arrays or comma-joined strings. */
+export function recipientList(...fields: ReadonlyArray<string[] | string | undefined>): string[] {
+  return fields
+    .flatMap((field) => (field === undefined ? [] : [field].flat()))
+    .flatMap((value) => value.split(","))
+    .map((value) => value.trim())
+    .filter(Boolean);
 }
 
 export function buildReplyToAddress(
