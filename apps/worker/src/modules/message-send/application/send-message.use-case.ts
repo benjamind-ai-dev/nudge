@@ -24,6 +24,7 @@ import { FetchInvoiceDocumentUseCase } from "../../invoice-document/application/
 import { SMS_SERVICE, type SmsService } from "../domain/sms.service";
 import { nextBusinessHour } from "@nudge/shared";
 import { Env } from "../../../common/config/env.schema";
+import { buildReplyToAddress } from "../../../common/email/reply-address";
 
 interface ChannelSendResult {
   sent: boolean;
@@ -359,7 +360,12 @@ export class SendMessageUseCase {
     const notificationsEmail = this.config.get("NOTIFICATIONS_EMAIL", { infer: true });
     const email: SendEmailParams = {
       from: `${run.businessSenderName} <${notificationsEmail}>`,
-      replyTo: this.config.get("RESEND_INBOUND_ADDRESS", { infer: true }),
+      // Tagged per message so a reply stops exactly this run (see reply-address.ts).
+      replyTo: buildReplyToAddress(
+        this.config.get("RESEND_INBOUND_ADDRESS", { infer: true }),
+        messageId,
+        this.config.get("ENCRYPTION_KEY", { infer: true }),
+      ),
       to: recipientEmail,
       subject,
       html: body,

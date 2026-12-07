@@ -21,7 +21,23 @@ export interface SentEmailMessage {
   businessId: string;
 }
 
+/** The outbound email a tagged reply points at, with its run's state. */
+export interface ReplyTarget {
+  messageId: string;
+  businessId: string;
+  runId: string;
+  runActive: boolean;
+  companyName: string;
+  recipientEmail: string | null;
+}
+
 export interface ResendEventsMessageRepository {
+  /**
+   * Looks up the email a reply's Reply-To tag names. Cross-tenant by design:
+   * the inbound webhook carries no businessId; the returned businessId scopes
+   * every write that follows. Null when the id is unknown or not an email.
+   */
+  findReplyTarget(messageId: string): Promise<ReplyTarget | null>;
   findByExternalId(externalMessageId: string): Promise<MessageRecord | null>;
   updateStatus(id: string, businessId: string, status: MessageStatus): Promise<void>;
   /**

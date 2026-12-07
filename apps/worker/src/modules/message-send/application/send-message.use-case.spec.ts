@@ -263,7 +263,6 @@ describe("SendMessageUseCase", () => {
       expect.objectContaining({
         to: "sarah@acme.com",
         from: "Bob Smith <notifications@paynudge.net>",
-        replyTo: "notifications@paynudge.net",
       }),
     );
     expect(repo.createMessage).toHaveBeenCalledWith(
@@ -272,6 +271,11 @@ describe("SendMessageUseCase", () => {
         recipientEmail: "sarah@acme.com",
         status: "queued",
       }),
+    );
+    // Reply-To carries this message's own id so a reply targets exactly this run.
+    const createdId = repo.createMessage.mock.calls[0][0].id;
+    expect(emailService.send.mock.calls[0][0].replyTo).toMatch(
+      new RegExp(`^notifications\\+${createdId}\\.[0-9a-f]{16}@paynudge\\.net$`),
     );
     expect(repo.updateMessageStatus).toHaveBeenCalledWith(
       expect.objectContaining({
