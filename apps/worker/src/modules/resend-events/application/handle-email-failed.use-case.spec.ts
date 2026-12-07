@@ -14,6 +14,7 @@ function makeRepo(
   message: typeof mockMessage | null = mockMessage,
 ): jest.Mocked<ResendEventsMessageRepository> {
   return {
+    findReplyTarget: jest.fn(),
     findByExternalId: jest.fn().mockResolvedValue(message),
     updateStatus: jest.fn().mockResolvedValue(undefined),
     updateOpenedAt: jest.fn(),

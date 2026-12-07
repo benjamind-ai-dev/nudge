@@ -139,6 +139,15 @@ describe("SendMessageUseCase", () => {
       );
     });
 
+    it("gives owner-alert emails the plain inbound Reply-To, so an owner's reply never counts as the client's", async () => {
+      repo.findRunById.mockResolvedValue(createMockRun({ stepIsOwnerAlert: true }));
+      repo.findNextStep.mockResolvedValue(null);
+
+      await useCase.execute({ sequenceRunId: "run-1", businessId: "biz-1" });
+
+      expect(emailService.send.mock.calls[0][0].replyTo).toBe("notifications@paynudge.net");
+    });
+
     it("fetches before writing the queued row and attaches the PDF", async () => {
       repo.findRunById.mockResolvedValue(createMockRun({ stepAttachInvoicePdf: true }));
       repo.findNextStep.mockResolvedValue(null);
@@ -263,7 +272,6 @@ describe("SendMessageUseCase", () => {
       expect.objectContaining({
         to: "sarah@acme.com",
         from: "Bob Smith <notifications@paynudge.net>",
-        replyTo: "notifications@paynudge.net",
       }),
     );
     expect(repo.createMessage).toHaveBeenCalledWith(
@@ -272,6 +280,11 @@ describe("SendMessageUseCase", () => {
         recipientEmail: "sarah@acme.com",
         status: "queued",
       }),
+    );
+    // Reply-To carries this message's own id so a reply targets exactly this run.
+    const createdId = repo.createMessage.mock.calls[0][0].id;
+    expect(emailService.send.mock.calls[0][0].replyTo).toMatch(
+      new RegExp(`^notifications\\+${createdId}\\.[0-9a-f]{16}@paynudge\\.net$`),
     );
     expect(repo.updateMessageStatus).toHaveBeenCalledWith(
       expect.objectContaining({

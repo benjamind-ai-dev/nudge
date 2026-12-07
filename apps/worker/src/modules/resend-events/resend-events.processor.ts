@@ -1,5 +1,12 @@
 import { Processor, WorkerHost } from "@nestjs/bullmq";
 import { Injectable, Logger } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import type { Env } from "../../common/config/env.schema";
+import {
+  bareAddress,
+  extractReplyMessageId,
+  recipientList,
+} from "../../common/email/reply-address";
 import type { Job } from "bullmq";
 import { QUEUE_NAMES, type ResendEventsJobData } from "@nudge/shared";
 import { HandleEmailDeliveredUseCase } from "./application/handle-email-delivered.use-case";
@@ -16,6 +23,10 @@ interface ResendEvent {
   data: {
     email_id?: string;
     from?: string;
+    /** Resend sends arrays; tolerate bare or comma-joined strings. */
+    to?: string[] | string;
+    cc?: string[] | string;
+    bcc?: string[] | string;
     text?: string;
     html?: string;
   };
@@ -34,6 +45,7 @@ export class ResendEventsProcessor extends WorkerHost {
     private readonly handleComplained: HandleEmailComplainedUseCase,
     private readonly handleFailed: HandleEmailFailedUseCase,
     private readonly handleReceived: HandleEmailReceivedUseCase,
+    private readonly config: ConfigService<Env, true>,
   ) {
     super();
   }
@@ -111,17 +123,23 @@ export class ResendEventsProcessor extends WorkerHost {
           this.logger.warn({ msg: "email.received missing data.from — skipping" });
           break;
         }
-        const senderEmail = from.includes("<") ? from.split("<")[1].replace(">", "").trim() : from.trim();
+        const senderEmail = bareAddress(from);
         const replyBody = (event.data.text ?? event.data.html ?? "").trim();
         if (!replyBody) {
           this.logger.warn({
             msg: "email.received missing reply body (text and html both empty) — skipping",
             event: "email_received_no_body",
-            fromEmail: senderEmail,
           });
           break;
         }
-        await this.handleReceived.execute({ fromEmail: senderEmail, replyBody });
+        // Reply-all can move our tagged address into Cc.
+        const recipients = recipientList(event.data.to, event.data.cc, event.data.bcc);
+        const replyToMessageId = extractReplyMessageId(
+          recipients,
+          this.config.get("RESEND_INBOUND_ADDRESS", { infer: true }),
+          this.config.get("ENCRYPTION_KEY", { infer: true }),
+        );
+        await this.handleReceived.execute({ fromEmail: senderEmail, replyBody, replyToMessageId });
         break;
       }
 

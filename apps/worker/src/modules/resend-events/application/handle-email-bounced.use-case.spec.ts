@@ -17,6 +17,7 @@ const mockBusiness = { name: "Acme Corp", ownerEmail: "sandra@example.com" };
 
 function makeMessageRepo(message = mockMessage): jest.Mocked<ResendEventsMessageRepository> {
   return {
+    findReplyTarget: jest.fn(),
     findByExternalId: jest.fn().mockResolvedValue(message),
     updateStatus: jest.fn().mockResolvedValue(undefined),
     updateOpenedAt: jest.fn(),
@@ -63,7 +64,8 @@ describe("HandleEmailBouncedUseCase", () => {
 
   it("skips silently when message is not found", async () => {
     const messageRepo: jest.Mocked<ResendEventsMessageRepository> = {
-      findByExternalId: jest.fn().mockResolvedValue(null),
+      findReplyTarget: jest.fn(),
+    findByExternalId: jest.fn().mockResolvedValue(null),
       updateStatus: jest.fn(),
       updateOpenedAt: jest.fn(),
       updateClickedAt: jest.fn(),

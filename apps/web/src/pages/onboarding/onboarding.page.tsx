@@ -148,7 +148,7 @@ export function OnboardingPage() {
               />
               <FieldHelper
                 error={vm.errors.senderEmail}
-                hint="Replies come back to this address."
+                hint="Alert steps in your sequences are sent here. Client replies stop the follow-up automatically."
               />
             </div>
 

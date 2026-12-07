@@ -5,6 +5,7 @@ const CLICKED_AT = new Date("2024-06-01T12:05:00.000Z");
 
 function makeRepo(clickedAt: Date | null = null): jest.Mocked<ResendEventsMessageRepository> {
   return {
+    findReplyTarget: jest.fn(),
     findByExternalId: jest.fn().mockResolvedValue({
       id: "msg-uuid",
       businessId: "biz-uuid",
@@ -33,7 +34,8 @@ describe("HandleEmailClickedUseCase", () => {
 
   it("skips silently when message is not found", async () => {
     const repo: jest.Mocked<ResendEventsMessageRepository> = {
-      findByExternalId: jest.fn().mockResolvedValue(null),
+      findReplyTarget: jest.fn(),
+    findByExternalId: jest.fn().mockResolvedValue(null),
       updateStatus: jest.fn(),
       updateOpenedAt: jest.fn(),
       updateClickedAt: jest.fn(),

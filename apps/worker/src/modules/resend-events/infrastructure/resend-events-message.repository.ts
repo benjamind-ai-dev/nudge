@@ -4,6 +4,7 @@ import { PRISMA_CLIENT } from "../../../common/database/database.module";
 import type {
   MessageRecord,
   MessageStatus,
+  ReplyTarget,
   ResendEventsMessageRepository,
   SentEmailMessage,
 } from "../domain/resend-events-message.repository";
@@ -68,6 +69,28 @@ export class PrismaResendEventsMessageRepository
       where: { id, businessId, clickedAt: null },
       data: { clickedAt },
     });
+  }
+
+  async findReplyTarget(messageId: string): Promise<ReplyTarget | null> {
+    // tenant-scope: inbound replies carry no businessId, only the message id from our HMAC-signed Reply-To tag (verified before this call); businessId comes from this row and scopes all writes after it.
+    const row = await this.prisma.message.findFirst({
+      where: { id: messageId, channel: "email" },
+      select: {
+        id: true,
+        businessId: true,
+        recipientEmail: true,
+        customer: { select: { id: true, companyName: true } },
+      },
+    });
+    if (!row) return null;
+
+    return {
+      messageId: row.id,
+      businessId: row.businessId,
+      customerId: row.customer.id,
+      companyName: row.customer.companyName,
+      recipientEmail: row.recipientEmail,
+    };
   }
 
   async findLatestSentEmailForRun(runId: string): Promise<SentEmailMessage | null> {

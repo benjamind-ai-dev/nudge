@@ -14,6 +14,7 @@ import {
 } from "../domain/resend-events-business.repository";
 import {
   type ResendEventsMessageRepository,
+  type SentEmailMessage,
   RESEND_EVENTS_MESSAGE_REPOSITORY,
 } from "../domain/resend-events-message.repository";
 import {
@@ -30,6 +31,8 @@ const ALERTS_FROM = "Nudge <alerts@paynudge.net>";
 export interface HandleEmailReceivedInput {
   fromEmail: string;
   replyBody: string;
+  /** Message id from our signed Reply-To tag (`replies+<id>.<sig>@...`), or null. */
+  replyToMessageId: string | null;
 }
 
 @Injectable()
@@ -52,45 +55,93 @@ export class HandleEmailReceivedUseCase {
   ) {}
 
   async execute(input: HandleEmailReceivedInput): Promise<void> {
+    if (input.replyToMessageId) {
+      const handled = await this.handleTaggedReply(input, input.replyToMessageId);
+      if (handled) return;
+    }
+    await this.handleUntaggedReply(input);
+  }
+
+  /**
+   * The reply names the exact email it answers. Record it on that email, and
+   * stop every active run for that customer in that business only: a client
+   * who replied should not keep getting reminders on their other invoices,
+   * and other businesses that bill the same client are untouched.
+   * Returns false when the tag is unknown, so the caller falls back.
+   */
+  private async handleTaggedReply(
+    input: HandleEmailReceivedInput,
+    messageId: string,
+  ): Promise<boolean> {
+    const target = await this.messageRepo.findReplyTarget(messageId);
+    if (!target) {
+      this.logger.warn({
+        msg: "Reply tag names an unknown message — falling back to sender match",
+        event: "reply_tag_unknown",
+        messageId,
+      });
+      return false;
+    }
+
+    if (target.recipientEmail?.toLowerCase() !== input.fromEmail.toLowerCase()) {
+      // Legitimate (a colleague replying, a forwarded thread); the tag is signed.
+      this.logger.log({
+        msg: "Tagged reply came from an address other than the original recipient",
+        event: "reply_from_other_address",
+        messageId,
+        businessId: target.businessId,
+      });
+    }
+
+    const runs = await this.customerRepo.findActiveRunsForCustomer(
+      target.businessId,
+      target.customerId,
+    );
+    if (runs.length === 0) {
+      this.logger.log({
+        msg: "Reply for a customer with no active runs — nothing to stop",
+        event: "reply_no_active_runs",
+        messageId,
+        businessId: target.businessId,
+      });
+      return true;
+    }
+
+    await this.recordReply({ id: target.messageId, businessId: target.businessId }, input);
+    for (const run of runs) {
+      await this.runRepo.stopRun(run.runId, run.businessId, STOPPED_REASONS.CLIENT_REPLIED);
+    }
+    await this.alertOwner(target.businessId, target.companyName, input.fromEmail);
+
+    this.logger.log({
+      msg: "Sequence runs stopped due to customer reply",
+      event: "client_replied",
+      matchedBy: "reply_tag",
+      businessId: target.businessId,
+      stoppedCount: runs.length,
+    });
+    return true;
+  }
+
+  /** No usable tag (emails sent before tagging): match runs by sender address. */
+  private async handleUntaggedReply(input: HandleEmailReceivedInput): Promise<void> {
     const runs = await this.customerRepo.findActiveRunsByContactEmail(input.fromEmail);
 
     if (runs.length === 0) {
       this.logger.warn({
         msg: "No active runs found for reply sender — skipping",
-        fromEmail: input.fromEmail,
+        event: "reply_no_active_runs",
       });
       return;
     }
 
-    const repliedAt = new Date();
-
     for (const run of runs) {
-      // Identify the outbound email the client is replying to and persist the
-      // reply body + repliedAt on it, then enqueue an AI draft for that message.
-      // Done before stopRun so the message-aware work happens against an
-      // unambiguous run state. If no sent email exists on the run, we still
-      // stop the run and alert the owner — just without a draft.
+      // The run's latest sent email is the best guess at what they replied to.
+      // Message work happens before stopRun so it runs against an unambiguous
+      // run state. With no sent email we still stop and alert, without a draft.
       const sentMessage = await this.messageRepo.findLatestSentEmailForRun(run.runId);
-
       if (sentMessage) {
-        await this.messageRepo.markReplied(
-          sentMessage.id,
-          sentMessage.businessId,
-          input.replyBody,
-          repliedAt,
-        );
-
-        try {
-          await this.aiDraftProducer.enqueue(sentMessage.id, sentMessage.businessId);
-        } catch (err) {
-          this.logger.error({
-            msg: "Failed to enqueue ai-draft job — continuing",
-            event: "ai_draft_enqueue_failed",
-            error: err instanceof Error ? err.message : String(err),
-            messageId: sentMessage.id,
-            businessId: sentMessage.businessId,
-          });
-        }
+        await this.recordReply(sentMessage, input);
       } else {
         this.logger.warn({
           msg: "Reply received for run with no sent email — skipping draft",
@@ -101,33 +152,59 @@ export class HandleEmailReceivedUseCase {
       }
 
       await this.runRepo.stopRun(run.runId, run.businessId, STOPPED_REASONS.CLIENT_REPLIED);
-
-      const business = await this.businessRepo.findWithOwner(run.businessId);
-
-      if (business) {
-        try {
-          await this.emailService.send({
-            from: ALERTS_FROM,
-            to: business.ownerEmail,
-            subject: `${run.companyName} replied to your follow-up`,
-            html: `<p><strong>${run.companyName}</strong> replied to your follow-up email from <strong>${input.fromEmail}</strong>. Their sequence has been stopped.</p><p>Log in to Nudge to view the reply and take next steps.</p>`,
-          });
-        } catch (err) {
-          this.logger.error({
-            msg: "Failed to send reply alert email — continuing",
-            event: "reply_alert_failed",
-            error: err instanceof Error ? err.message : String(err),
-            businessId: run.businessId,
-          });
-        }
-      }
+      await this.alertOwner(run.businessId, run.companyName, input.fromEmail);
     }
 
     this.logger.log({
       msg: "Sequence runs stopped due to customer reply",
       event: "client_replied",
-      fromEmail: input.fromEmail,
+      matchedBy: "sender_address",
       stoppedCount: runs.length,
     });
+  }
+
+  /** Saves the reply on the message and enqueues an AI draft for it. */
+  private async recordReply(
+    message: SentEmailMessage,
+    input: HandleEmailReceivedInput,
+  ): Promise<void> {
+    await this.messageRepo.markReplied(message.id, message.businessId, input.replyBody, new Date());
+
+    try {
+      await this.aiDraftProducer.enqueue(message.id, message.businessId);
+    } catch (err) {
+      this.logger.error({
+        msg: "Failed to enqueue ai-draft job — continuing",
+        event: "ai_draft_enqueue_failed",
+        error: err instanceof Error ? err.message : String(err),
+        messageId: message.id,
+        businessId: message.businessId,
+      });
+    }
+  }
+
+  private async alertOwner(
+    businessId: string,
+    companyName: string,
+    fromEmail: string,
+  ): Promise<void> {
+    const business = await this.businessRepo.findWithOwner(businessId);
+    if (!business) return;
+
+    try {
+      await this.emailService.send({
+        from: ALERTS_FROM,
+        to: business.ownerEmail,
+        subject: `${companyName} replied to your follow-up`,
+        html: `<p><strong>${companyName}</strong> replied to your follow-up email from <strong>${fromEmail}</strong>. Their sequence has been stopped.</p><p>Log in to Nudge to view the reply and take next steps.</p>`,
+      });
+    } catch (err) {
+      this.logger.error({
+        msg: "Failed to send reply alert email — continuing",
+        event: "reply_alert_failed",
+        error: err instanceof Error ? err.message : String(err),
+        businessId,
+      });
+    }
   }
 }
