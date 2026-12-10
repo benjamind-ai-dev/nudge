@@ -157,6 +157,43 @@ describe("PrismaConnectionRepository (integration)", () => {
     );
   });
 
+  describe("lastSyncedAt (LR-07: hold sends until first sync after reconnect)", () => {
+    function qbConnection(accessToken: string): Connection {
+      return Connection.create(
+        {
+          businessId,
+          provider: "quickbooks",
+          accessToken,
+          refreshToken: "rt",
+          tokenExpiresAt: new Date("2030-01-01"),
+          externalTenantId: "realm-1",
+          scopes: "s",
+        },
+        KEY,
+      );
+    }
+
+    it("create leaves lastSyncedAt null", async () => {
+      await repo.upsertByBusinessAndProvider(qbConnection("at-1"));
+
+      const row = await prisma.connection.findFirstOrThrow({ where: { businessId } });
+      expect(row.lastSyncedAt).toBeNull();
+    });
+
+    it("reconnect (update branch) clears lastSyncedAt", async () => {
+      await repo.upsertByBusinessAndProvider(qbConnection("at-1"));
+      await prisma.connection.updateMany({
+        where: { businessId },
+        data: { lastSyncedAt: new Date() },
+      });
+
+      await repo.upsertByBusinessAndProvider(qbConnection("at-2"));
+
+      const row = await prisma.connection.findFirstOrThrow({ where: { businessId } });
+      expect(row.lastSyncedAt).toBeNull();
+    });
+  });
+
   it("findByBusinessAndProvider rehydrates a Connection with decryptable tokens", async () => {
     const conn = Connection.create(
       {

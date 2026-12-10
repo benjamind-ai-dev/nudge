@@ -95,6 +95,9 @@ model Connection {
   scopes         String?   @db.Text
   syncCursor     String?   @map("sync_cursor") @db.Text
   lastRefreshAt  DateTime? @map("last_refresh_at") @db.Timestamptz
+  /// When an invoice sync last finished without error. Cleared on reconnect;
+  /// follow-ups are held while null so nothing sends before the first re-sync.
+  lastSyncedAt   DateTime? @map("last_synced_at") @db.Timestamptz
   status         String    @db.VarChar(20)
   errorMessage   String?   @map("error_message") @db.Text
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz

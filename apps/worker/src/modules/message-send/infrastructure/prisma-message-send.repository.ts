@@ -87,11 +87,13 @@ const INVOICE_PROVIDERS = ["quickbooks", "xero"] as const satisfies readonly Pro
 /**
  * Invoice filter for "we may email about this invoice right now":
  * - the business is not deleted and its account is paid, and
- * - the connection for the invoice's own provider is `connected`.
+ * - the connection for the invoice's own provider is `connected`, and
+ * - that connection has finished a sync since it was (re)connected.
  *
  * When tokens expire or access is revoked, sync stops, so the invoice may
  * already be paid without us knowing. Runs are held (left active, not sent)
- * until the business reconnects. An invoice from any other provider is held.
+ * until the business reconnects and a sync has caught up. An invoice from any
+ * other provider is held.
  */
 function sendableInvoiceWhere(): Prisma.InvoiceWhereInput {
   return {
@@ -100,7 +102,11 @@ function sendableInvoiceWhere(): Prisma.InvoiceWhereInput {
       provider,
       business: {
         connections: {
-          some: { provider, status: "connected" satisfies ConnectionStatus },
+          some: {
+            provider,
+            status: "connected" satisfies ConnectionStatus,
+            lastSyncedAt: { not: null },
+          },
         },
       },
     })),
