@@ -75,25 +75,30 @@ describe("PrismaSyncConnectionReader (integration)", () => {
     return row.id;
   }
 
-  describe("markSynced (LR-07)", () => {
+  describe("findSyncState / markSynced (LR-07)", () => {
     const syncedAt = new Date("2026-12-10T12:00:00Z");
 
-    it("reports the first sync since connect and returns the business timezone", async () => {
+    it("reports not synced since connect while lastSyncedAt is null, with the business timezone", async () => {
       const id = await addConnection(null);
 
-      const result = await reader.markSynced(businessId, id, syncedAt);
+      const state = await reader.findSyncState(businessId, id);
 
-      expect(result).toEqual({ firstSyncSinceConnect: true, businessTimezone: "Europe/London" });
-      const row = await prisma.connection.findFirstOrThrow({ where: { id } });
-      expect(row.lastSyncedAt?.toISOString()).toBe(syncedAt.toISOString());
+      expect(state).toEqual({ syncedSinceConnect: false, businessTimezone: "Europe/London" });
     });
 
-    it("reports a later sync when the connection was already synced", async () => {
+    it("reports synced since connect once lastSyncedAt is set", async () => {
       const id = await addConnection(new Date("2026-12-09T12:00:00Z"));
 
-      const result = await reader.markSynced(businessId, id, syncedAt);
+      const state = await reader.findSyncState(businessId, id);
 
-      expect(result.firstSyncSinceConnect).toBe(false);
+      expect(state.syncedSinceConnect).toBe(true);
+    });
+
+    it("markSynced sets lastSyncedAt", async () => {
+      const id = await addConnection(null);
+
+      await reader.markSynced(businessId, id, syncedAt);
+
       const row = await prisma.connection.findFirstOrThrow({ where: { id } });
       expect(row.lastSyncedAt?.toISOString()).toBe(syncedAt.toISOString());
     });
@@ -101,7 +106,8 @@ describe("PrismaSyncConnectionReader (integration)", () => {
     it("refuses a connection id that belongs to another business", async () => {
       const id = await addConnection(null);
 
-      await expect(reader.markSynced(randomUUID(), id, syncedAt)).rejects.toThrow();
+      await expect(reader.findSyncState(randomUUID(), id)).rejects.toThrow();
+      await reader.markSynced(randomUUID(), id, syncedAt);
 
       const row = await prisma.connection.findFirstOrThrow({ where: { id } });
       expect(row.lastSyncedAt).toBeNull();

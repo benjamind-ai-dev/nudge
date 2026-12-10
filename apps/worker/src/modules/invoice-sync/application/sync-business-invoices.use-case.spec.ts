@@ -105,9 +105,10 @@ describe("SyncBusinessInvoicesUseCase", () => {
       findAllSyncable: jest.fn(),
       findById: jest.fn(),
       updateSyncCursor: jest.fn(),
-      markSynced: jest
+      findSyncState: jest
         .fn()
-        .mockResolvedValue({ firstSyncSinceConnect: false, businessTimezone: "UTC" }),
+        .mockResolvedValue({ syncedSinceConnect: true, businessTimezone: "UTC" }),
+      markSynced: jest.fn().mockResolvedValue(undefined),
     } as unknown as jest.Mocked<SyncConnectionReader>;
     runRepo = {
       stopActiveRunsForInvoice: jest.fn(),
@@ -429,9 +430,13 @@ describe("SyncBusinessInvoicesUseCase", () => {
         error: "orphan customer",
       }),
     );
+    // The cursor stays just below the failed row (provider queries are
+    // strictly `> cursor`), so the next delta sync re-pulls and retries it,
+    // even though a later row succeeded. Otherwise a paid invoice whose apply
+    // failed would never be re-checked and its follow-ups would resume.
     expect(reader.updateSyncCursor).toHaveBeenCalledWith(
       "conn-1",
-      new Date("2026-04-10"),
+      new Date(new Date("2026-04-05").getTime() - 1),
     );
 
     logSpy.mockRestore();
@@ -482,20 +487,50 @@ describe("SyncBusinessInvoicesUseCase", () => {
 
     it("on first sync since connect, reschedules overdue runs to the next business hour", async () => {
       reader.findById.mockResolvedValue(mkConnection());
-      reader.markSynced.mockResolvedValue({
-        firstSyncSinceConnect: true,
+      reader.findSyncState.mockResolvedValue({
+        syncedSinceConnect: false,
         businessTimezone: "America/New_York",
       });
       onePage();
 
       await useCase.execute("conn-1");
 
+      expect(reader.findSyncState).toHaveBeenCalledWith("biz-1", "conn-1");
       expect(runRepo.rescheduleOverdueActiveRuns).toHaveBeenCalledWith(
         "biz-1",
         "quickbooks",
         NOW,
         nextBusinessHour(NOW, "America/New_York"),
       );
+    });
+
+    it("reschedules held runs before marking the connection synced", async () => {
+      reader.findById.mockResolvedValue(mkConnection());
+      reader.findSyncState.mockResolvedValue({
+        syncedSinceConnect: false,
+        businessTimezone: "UTC",
+      });
+      onePage();
+
+      await useCase.execute("conn-1");
+
+      const rescheduledAt = runRepo.rescheduleOverdueActiveRuns.mock.invocationCallOrder[0];
+      const markedAt = reader.markSynced.mock.invocationCallOrder[0];
+      expect(rescheduledAt).toBeLessThan(markedAt);
+    });
+
+    it("keeps sends held when rescheduling fails (does not mark synced)", async () => {
+      reader.findById.mockResolvedValue(mkConnection());
+      reader.findSyncState.mockResolvedValue({
+        syncedSinceConnect: false,
+        businessTimezone: "UTC",
+      });
+      runRepo.rescheduleOverdueActiveRuns.mockRejectedValueOnce(new Error("db timeout"));
+      onePage();
+
+      await expect(useCase.execute("conn-1")).rejects.toThrow("db timeout");
+
+      expect(reader.markSynced).not.toHaveBeenCalled();
     });
 
     it("does not reschedule on later syncs", async () => {
