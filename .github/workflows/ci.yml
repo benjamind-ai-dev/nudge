@@ -30,6 +30,8 @@ jobs:
       - run: pnpm turbo lint
       - name: Tenant scope check
         run: pnpm check:tenant-scope
+      - name: Review-before-push guard tests
+        run: pnpm test:push-guard
 
   typecheck:
     name: Typecheck
