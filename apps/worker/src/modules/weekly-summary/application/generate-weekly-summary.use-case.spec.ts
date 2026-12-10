@@ -130,7 +130,9 @@ describe("GenerateWeeklySummaryUseCase", () => {
     await makeUseCase(m).execute({ businessId: "b1", weekStartsAt: "2026-05-04" });
 
     const sent = m.sender.send.mock.calls[0][0];
-    expect(sent.from).toBe("Nudge <notifications@paynudge.net>");
+    // Address is ours (passes DMARC); the display name says which business,
+    // so an owner with several businesses can tell the summaries apart.
+    expect(sent.from).toBe("Sandra's Bakery via Nudge <notifications@paynudge.net>");
     expect(sent.from).not.toContain("sandrasbakery.com");
     expect(sent.to).toBe("sandra@bakery.com");
   });
