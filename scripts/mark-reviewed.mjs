@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // Records that the current commit (HEAD) passed a fresh-context code review.
 // Run it right after /code-review on `main...HEAD` comes back and its
-// findings are dealt with. The push guard
-// (.claude/hooks/require-review-before-push.sh) refuses any push whose HEAD
-// does not match this record, so a commit added after the review must be
-// reviewed again.
+// findings are dealt with, and never without a review. The git pre-push hook
+// (.githooks/pre-push) refuses any push by Claude that sends a commit other
+// than this one, so a commit added after the review must be reviewed again.
 //
 // Usage: node scripts/mark-reviewed.mjs
-// The record lives inside .git (never committed): <git-dir>/nudge-reviewed-head
+// The record lives in this checkout's (or worktree's) git dir, never
+// committed: <git-dir>/nudge-reviewed-head
 
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";

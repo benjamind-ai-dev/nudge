@@ -16,7 +16,7 @@
     "guardrails:baseline": "node scripts/guardrails-baseline.mjs && node scripts/check-tenant-scope.mjs --update",
     "test:push-guard": "bash .claude/hooks/require-review-before-push.test.sh",
     "verify": "turbo run lint typecheck && pnpm check:tenant-scope && turbo run test && pnpm test:push-guard",
-    "prepare": "git config core.hooksPath .githooks 2>/dev/null || true",
+    "prepare": "node scripts/install-git-hooks.mjs",
     "format": "prettier --write \"**/*.{ts,tsx,js,mjs,json,md}\"",
     "db:clone-railway": "bash scripts/db-clone-from-railway.sh"
   },

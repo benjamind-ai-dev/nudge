@@ -120,6 +120,37 @@ EOF
 hook_blocks "core.hooksPath override"         "git -c core.hooksPath=/dev/null push"
 hook_blocks "changing core.hooksPath"         "git config core.hooksPath /tmp/x"
 hook_allows "installing the hook (.githooks)" "git config core.hooksPath .githooks"
+hook_allows "reading core.hooksPath"          "git config --get core.hooksPath"
+hook_allows "listing config"                  "git config --list | grep core.hooksPath"
+hook_allows "git stash push where hook missing" "git stash push -m wip" "$BARE_REPO"
+hook_allows "push.default in a commit message" "git commit -m 'set push.default'" "$BARE_REPO"
+hook_blocks "core.HOOKSPATH (case-insensitive)" "git -c core.HOOKSPATH=/dev/null push"
+hook_blocks "hooksPath escaping .githooks"    "git -c core.hooksPath=.githooks/../nope push"
+hook_blocks "a valid set doesn't hide a bad one" "git config core.hooksPath .githooks && git -c core.hooksPath=/dev/null push"
+hook_blocks "unsetting core.hooksPath"        "git config --unset core.hooksPath"
+hook_blocks "GIT_CONFIG_* env override"       "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git push"
+hook_blocks "--no-verify abbreviated"         "git push --no-verif origin main"
+hook_blocks "--no-verify after line continuation" "git \\
+push --no-verify origin main"
+hook_blocks "--no-verify hidden in an alias"  "git -c alias.p='push --no-verify' p origin main"
+hook_blocks "unsetting CLAUDECODE"            "env -u CLAUDECODE git push origin main"
+hook_blocks "overriding CLAUDECODE"           "CLAUDECODE=0 git push origin main"
+hook_blocks "cd into a clone without the hook" "cd $BARE_REPO && git push"
+hook_blocks "-C into a clone without the hook" "git -C $BARE_REPO push"
+
+echo "# installing the git hook (pnpm install → prepare)"
+INSTALL="$ROOT/scripts/install-git-hooks.mjs"
+g "$BARE_REPO" config core.hooksPath /my/own/hooks
+(cd "$BARE_REPO" && node "$INSTALL" >/dev/null 2>&1)
+STATUS="$(g "$BARE_REPO" config --get core.hooksPath)"; ERR=""
+expect "keeps a developer's own hooks dir" "/my/own/hooks"
+g "$BARE_REPO" config --unset core.hooksPath
+(cd "$BARE_REPO" && node "$INSTALL" >/dev/null 2>&1)
+STATUS="$(g "$BARE_REPO" config --get core.hooksPath)"
+expect "sets .githooks when unset" ".githooks"
+g "$BARE_REPO" config --unset core.hooksPath
+(cd "$BASE" && node "$INSTALL" >/dev/null 2>&1); STATUS=$?
+expect "no-op outside a git repo (CI/Railway builds)" 0
 hook_blocks "push where the git hook isn't installed" "git push" "$BARE_REPO"
 
 echo "# mark-reviewed"

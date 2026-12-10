@@ -1,14 +1,19 @@
 #!/bin/bash
 # PreToolUse hook (Bash): the tripwire in front of the git pre-push hook
-# (.githooks/pre-push), which does the real review check. This hook only stops
-# Claude from switching that check off:
-#   - `--no-verify` on a push (skips git hooks)
-#   - changing core.hooksPath to anything but .githooks
+# (.githooks/pre-push), which does the real review check on the exact commits
+# git sends. This hook stops Claude from switching that check off by habit or
+# by accident:
+#   - `--no-verify` on a push, or in a git alias (skips git hooks)
+#   - setting/unsetting core.hooksPath to anything but .githooks, or
+#     overriding git config through GIT_CONFIG_* variables
+#   - clearing CLAUDECODE on a push (the git hook only checks Claude's pushes)
 #   - pushing from a repo where the git hook isn't installed
-# It reads the command text only, so it can't be fooled into allowing an
-# unreviewed commit: git itself checks what is sent.
 #
-# Tests: bash .claude/hooks/require-review-before-push.test.sh
+# Threat model: it catches forgetting and accidents. It reads command text, so
+# a deliberate effort to evade it would succeed; that is forbidden by
+# CLAUDE.md rule 4 ("never route around"), not something a regex can stop.
+#
+# Tests: pnpm test:push-guard
 
 INPUT="$(cat)"
 read_field() {
@@ -19,6 +24,7 @@ read_field() {
     });' "$1" 2>/dev/null
 }
 COMMAND="$(read_field command)" || COMMAND="$INPUT"
+COMMAND="${COMMAND//$'\\\n'/}" # join `\`-newline continuations
 CWD="$(read_field cwd)"
 [ -n "$CWD" ] || CWD="${CLAUDE_PROJECT_DIR:-.}"
 
@@ -26,27 +32,58 @@ block() {
   echo "Push guard: $1" >&2
   exit 2
 }
-has() { printf '%s' "$COMMAND" | grep -Eq -- "$1"; }
+has() { printf '%s' "$COMMAND" | grep -Eiq -- "$1"; }
+matches() { printf '%s' "$COMMAND" | grep -Eio -- "$1"; }
 
-WORD_START='(^|[^[:alnum:]_.-])'
-WORD_END='([^[:alnum:]_-]|$)'
+SEG='[^;&|[:cntrl:]]*' # within one simple command
+WS='[[:space:]]'
+# `git` [global options [values]] `push` — git's push subcommand, not `stash push`.
+GIT_PUSH="(^|[^[:alnum:]_./-])git(${WS}+-{1,2}[[:alnum:]][^[:space:]]*(${WS}+[^-[:space:]][^[:space:]]*)?)*${WS}+push(${WS}|\$)"
 
-if has "(config|-c)[^;&|]*core\.hooks[Pp]ath" && ! has "core\.hooksPath[= ]+\.githooks$WORD_END"; then
-  block "changing core.hooksPath would switch off the review check (.githooks/pre-push)."
+# --- core.hooksPath must stay .githooks -------------------------------------
+if has "--unset(-all)?${WS}+core\.hookspath" || has "GIT_CONFIG_(PARAMETERS|COUNT|KEY_)"; then
+  block "that would switch off the review check (.githooks/pre-push)."
 fi
-
-if has "${WORD_START}git${WORD_END}" && has "${WORD_START}push${WORD_END}"; then
-  # Only when --no-verify is in the same command as `git … push`, so a commit
-  # message that merely mentions it on another line isn't blocked.
-  SEG='[^;&|[:cntrl:]]*'
-  if has "${WORD_START}git[[:space:]](${SEG}[[:space:]])?push[[:space:]]${SEG}--no-verify"; then
-    block "--no-verify skips the review check (.githooks/pre-push). Get the commit reviewed instead."
+while IFS= read -r setting; do
+  [ -z "$setting" ] && continue
+  value="$(printf '%s' "$setting" | sed -E 's/^.*core\.hooks[pP][aA][tT][hH]//I; s/^[=[:space:]]+//; s/["'\'']//g')"
+  # No value = a read (`git config --get core.hooksPath`): fine.
+  if [ -n "$value" ] && [ "$value" != ".githooks" ] && [ "$value" != "${CLAUDE_PROJECT_DIR:-}/.githooks" ]; then
+    block "setting core.hooksPath to \"$value\" would switch off the review check (.githooks/pre-push)."
   fi
-  HOOKS_PATH="$(git -C "$CWD" config --get core.hooksPath 2>/dev/null)"
-  case "$HOOKS_PATH" in
-    .githooks | */.githooks) ;;
-    *) block "the review check isn't installed in this repo. Run \`pnpm install\` (or: git config core.hooksPath .githooks) and push again." ;;
-  esac
+done < <(matches "(config|-c)${SEG}core\.hookspath([=[:space:]]+[^[:space:];&|)]*)?")
+
+# --- --no-verify skips git hooks ---------------------------------------------
+if has "push${SEG}--no-ver" || has "--no-ver${SEG}push" || { has "alias\." && has "--no-ver"; }; then
+  block "--no-verify skips the review check (.githooks/pre-push). Get the commit reviewed instead."
 fi
+
+has "$GIT_PUSH" || exit 0
+
+# --- the git hook only checks Claude's pushes ---------------------------------
+if has "CLAUDECODE" || has "env${WS}+(-[[:alnum:]]*${WS}+)*-i(${WS}|\$)"; then
+  block "clearing CLAUDECODE on a push would skip the review check (.githooks/pre-push)."
+fi
+
+# --- the git hook must be installed wherever the push runs --------------------
+dirs=("$CWD")
+while IFS= read -r target; do
+  [ -z "$target" ] && continue
+  target="$(printf '%s' "$target" | sed -E 's/^(cd|pushd|-C)[[:space:]]+//; s/["'\'']//g')"
+  case "$target" in
+    /*) dirs+=("$target") ;;
+    "~"*) dirs+=("$HOME${target#\~}") ;;
+    *) dirs+=("$CWD/$target") ;;
+  esac
+done < <(matches "(^|[[:space:];&|(])(cd|pushd|-C)${WS}+[^[:space:];&|)]+" | sed -E 's/^[[:space:];&|(]+//')
+
+for dir in "${dirs[@]}"; do
+  git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 || continue
+  hooks_path="$(git -C "$dir" config --get core.hooksPath 2>/dev/null)"
+  case "$hooks_path" in
+    .githooks | */.githooks) ;;
+    *) block "the review check isn't installed in $dir. Run \`pnpm install\` there (or: git config core.hooksPath .githooks) and push again." ;;
+  esac
+done
 
 exit 0
