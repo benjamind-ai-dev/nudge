@@ -14,7 +14,7 @@
     "test": "turbo run test",
     "check:tenant-scope": "node scripts/check-tenant-scope.mjs",
     "guardrails:baseline": "node scripts/guardrails-baseline.mjs && node scripts/check-tenant-scope.mjs --update",
-    "verify": "turbo run lint typecheck && pnpm check:tenant-scope && turbo run test",
+    "verify": "turbo run lint typecheck && pnpm check:tenant-scope && turbo run test && bash .claude/hooks/require-review-before-push.test.sh",
     "format": "prettier --write \"**/*.{ts,tsx,js,mjs,json,md}\"",
     "db:clone-railway": "bash scripts/db-clone-from-railway.sh"
   },
