@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { PrismaClient, Prisma, entitledBusinessWhere } from "@nudge/database";
+import type { ConnectionStatus, ProviderName } from "@nudge/connections-domain";
 import { PRISMA_CLIENT } from "../../../common/database/database.module";
 import {
   isValidChannel,
@@ -80,6 +81,31 @@ const RUN_SELECT = {
     },
   },
 } satisfies Prisma.SequenceRunSelect;
+
+const INVOICE_PROVIDERS = ["quickbooks", "xero"] as const satisfies readonly ProviderName[];
+
+/**
+ * Invoice filter for "we may email about this invoice right now":
+ * - the business is not deleted and its account is paid, and
+ * - the connection for the invoice's own provider is `connected`.
+ *
+ * When tokens expire or access is revoked, sync stops, so the invoice may
+ * already be paid without us knowing. Runs are held (left active, not sent)
+ * until the business reconnects. An invoice from any other provider is held.
+ */
+function sendableInvoiceWhere(): Prisma.InvoiceWhereInput {
+  return {
+    business: entitledBusinessWhere(),
+    OR: INVOICE_PROVIDERS.map((provider) => ({
+      provider,
+      business: {
+        connections: {
+          some: { provider, status: "connected" satisfies ConnectionStatus },
+        },
+      },
+    })),
+  };
+}
 
 type RunRow = Prisma.SequenceRunGetPayload<{ select: typeof RUN_SELECT }>;
 type StepRow = NonNullable<RunRow["currentStep"]>;
@@ -166,8 +192,9 @@ export class PrismaMessageSendRepository implements MessageSendRepository {
         status: "active",
         nextSendAt: { lte: now },
         currentStepId: { not: null },
-        // Never send on behalf of a deleted business or an unpaid account.
-        invoice: { business: entitledBusinessWhere() },
+        // Never send for a deleted business, an unpaid account, or while the
+        // invoice's QuickBooks/Xero connection is down.
+        invoice: sendableInvoiceWhere(),
       },
       orderBy: { nextSendAt: "asc" },
       take: limit,
@@ -205,8 +232,8 @@ export class PrismaMessageSendRepository implements MessageSendRepository {
       where: {
         id,
         // Re-check at send time: the run may have been enqueued before the
-        // account lapsed or the business was deleted.
-        invoice: { businessId, business: entitledBusinessWhere() },
+        // account lapsed, the business was deleted, or the connection dropped.
+        invoice: { businessId, ...sendableInvoiceWhere() },
       },
       select: RUN_SELECT,
     });
