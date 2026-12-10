@@ -12,8 +12,9 @@ import { join } from "node:path";
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 
+let top;
 try {
-  git("rev-parse", "--git-dir");
+  top = git("rev-parse", "--show-toplevel"); // throws outside a work tree (bare repo, inside .git)
 } catch {
   process.exit(0);
 }
@@ -25,7 +26,7 @@ try {
   /* unset */
 }
 
-const own = join(git("rev-parse", "--show-toplevel"), ".githooks");
+const own = join(top, ".githooks");
 const resolvesToOwn = (p) => {
   try {
     return realpathSync(p) === realpathSync(own);

@@ -16,17 +16,21 @@
 # Tests: pnpm test:push-guard
 
 INPUT="$(cat)"
-read_field() {
-  printf '%s' "$INPUT" | node -e '
+# One node start per Bash call: cwd on the first line, the command after it.
+if FIELDS="$(printf '%s' "$INPUT" | node -e '
     let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
-      try { const j = JSON.parse(s); const v = process.argv[1] === "cwd" ? j.cwd : j.tool_input?.command; process.stdout.write(typeof v === "string" ? v : ""); }
+      try { const j = JSON.parse(s); const str = (v) => (typeof v === "string" ? v : "");
+        process.stdout.write(str(j.cwd).replace(/\n/g, "") + "\n" + str(j.tool_input?.command) + "\n"); }
       catch { process.exit(1); }
-    });' "$1" 2>/dev/null
-}
-COMMAND="$(read_field command)" || COMMAND="$INPUT"
+    });' 2>/dev/null)"; then
+  CWD="${FIELDS%%$'\n'*}"
+  COMMAND="${FIELDS#*$'\n'}"
+else
+  CWD=""
+  COMMAND="$INPUT"
+fi
 CONTINUATION=$'\\\n'
 COMMAND="${COMMAND//"$CONTINUATION"/}" # join `\`-newline continuations (quoted: literal match)
-CWD="$(read_field cwd)"
 [ -n "$CWD" ] || CWD="${CLAUDE_PROJECT_DIR:-.}"
 
 block() {
@@ -42,12 +46,15 @@ WS='[[:space:]]'
 GIT="(^|[^[:alnum:]_.-])([^[:space:]\"'=]*/)?git" # git, or git by full path
 GIT_PUSH="${GIT}(${WS}+-{1,2}[[:alnum:]][^[:space:]]*(${WS}+[^-[:space:]][^[:space:]]*)?)*${WS}+push(${WS}|\$)"
 GIT_CONFIG="${GIT}${SEG}(${WS}config${WS}|${WS}-c${WS})${SEG}"
+# An environment assignment as a command, not text: at the start of a
+# command, after `export`, or after `env` / other assignments.
+ASSIGN="(^|[;&|(\`]|\\\$\\()${WS}*((export|env)${WS}+)?(-[[:alnum:]]+${WS}+)*([[:alpha:]_][[:alnum:]_]*=[^[:space:]]*${WS}+)*"
 
 # --- core.hooksPath must stay .githooks -------------------------------------
 if has "${GIT_CONFIG}(--unset(-all)?|unset)${WS}+core\.hookspath" \
   || has "${GIT_CONFIG}--remove-section${WS}+core(${WS}|\$)" \
   || has "--config-env[=[:space:]]+core\.hookspath" \
-  || has "GIT_CONFIG_(PARAMETERS|COUNT|KEY_[0-9]+)="; then
+  || has "${ASSIGN}GIT_CONFIG_(PARAMETERS|COUNT|KEY_[0-9]+)="; then
   block "that would switch off the review check (.githooks/pre-push)."
 fi
 
@@ -77,7 +84,7 @@ fi
 has "$GIT_PUSH" || exit 0
 
 # --- the git hook only checks Claude's pushes ---------------------------------
-if has "(^|[^[:alnum:]_])CLAUDECODE=" || has "(-u${WS}*|unset${WS}+)CLAUDECODE" \
+if has "${ASSIGN}CLAUDECODE=" || has "(-u${WS}*|unset${WS}+)CLAUDECODE" \
   || has "env${WS}+(-[[:alnum:]]*${WS}+)*-i(${WS}|\$)"; then
   block "clearing CLAUDECODE on a push would skip the review check (.githooks/pre-push)."
 fi
@@ -85,12 +92,14 @@ fi
 # --- the git hook must be installed wherever the push runs --------------------
 # Every directory the command may push from: the start dir, then each
 # cd/pushd (resolved one after another) and each git -C target.
+ARG="(\"[^\"]*\"|'[^']*'|[^[:space:];&|)\"']+)" # one word, quotes kept together
 dirs=("$CWD")
 here="$CWD"
 while IFS= read -r step; do
   [ -z "$step" ] && continue
-  verb="${step%%[[:space:]]*}"
-  target="$(printf '%s' "$step" | sed -E 's/^(cd|pushd|-C)[[:space:]]+//; s/["'\'']//g')"
+  case "$step" in git*) verb="-C" ;; *) verb="cd" ;; esac
+  # The last word of the step is the folder; drop its quotes (spaces stay).
+  target="$(printf '%s' "$step" | grep -Eo -- "${ARG}\$" | sed -E 's/^["'\'']//; s/["'\'']$//')"
   case "$target" in
     *'$'* | *'`'* | -) block "can't tell which repository \`$step\` moves to before the push. Use a literal path." ;;
     /*) ;;
@@ -100,13 +109,29 @@ while IFS= read -r step; do
   [ -d "$target" ] || block "\`$step\` before the push points to a folder that doesn't exist ($target)."
   dirs+=("$target")
   [ "$verb" = "-C" ] || here="$target"
-done < <(printf '%s' "$COMMAND" | grep -Eo -- "(^|[[:space:];&|(])(cd|pushd|-C)${WS}+[^[:space:];&|)]+" | sed -E 's/^[[:space:];&|(]+//')
+done < <(printf '%s' "$COMMAND" \
+  | grep -Eo -- "(^|[[:space:];&|(])((cd|pushd)(${WS}+-[[:alpha:]@]+)*${WS}+${ARG}|([^[:space:]\"'=]*/)?git(${WS}+-[^C[:space:]][^[:space:]]*)*${WS}+-C${WS}+${ARG})" \
+  | sed -E 's/^[[:space:];&|(]+//; s#^[^[:space:]]*/git#git#')
+
+# Which repository is this project? Pushes in unrelated repos aren't ours to
+# check; other clones and worktrees of this project are (same git dir, or
+# the same origin).
+project_common="$(git -C "${CLAUDE_PROJECT_DIR:-$CWD}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+project_origin="$(git -C "${CLAUDE_PROJECT_DIR:-$CWD}" config --get remote.origin.url 2>/dev/null)"
+is_this_project() {
+  local common origin
+  common="$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+  origin="$(git -C "$1" config --get remote.origin.url 2>/dev/null)"
+  [ -n "$common" ] && [ "$common" = "$project_common" ] && return 0
+  [ -n "$origin" ] && [ "$origin" = "$project_origin" ]
+}
 
 # The hook must be the checkout's own .githooks/pre-push, present and
 # executable. Branches cut before the guard existed have no such file, and
 # git would then push without checking anything.
 for dir in "${dirs[@]}"; do
   top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || continue
+  is_this_project "$dir" || continue
   hook="$(git -C "$dir" rev-parse --path-format=absolute --git-path hooks/pre-push 2>/dev/null)"
   own="$top/.githooks/pre-push"
   if [ ! -x "$own" ]; then

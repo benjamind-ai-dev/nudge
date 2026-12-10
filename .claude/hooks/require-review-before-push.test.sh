@@ -45,9 +45,15 @@ commit "$WT" wt
 g "$TMP" worktree add -q -b oldb "$OLD" before-guard
 commit "$OLD" old
 
-mkdir "$BARE_REPO"; g "$BARE_REPO" init -q
-# A repo whose hooks dir is named .githooks but isn't its own.
-mkdir -p "$FAKE/elsewhere/.githooks"; g "$FAKE" init -q
+SPACED="$BASE/sp ace"
+g "$TMP" worktree add -q -b spb "$SPACED"
+UNRELATED="$BASE/unrelated"
+mkdir "$UNRELATED"; g "$UNRELATED" init -q
+
+# Other clones of the same project (same origin) that lack the hook.
+mkdir "$BARE_REPO"; g "$BARE_REPO" init -q; g "$BARE_REPO" remote add origin "$REMOTE"
+# A clone whose hooks dir is named .githooks but isn't its own.
+mkdir -p "$FAKE/elsewhere/.githooks"; g "$FAKE" init -q; g "$FAKE" remote add origin "$REMOTE"
 printf '#!/bin/sh\nexit 0\n' > "$FAKE/elsewhere/.githooks/pre-push"; chmod +x "$FAKE/elsewhere/.githooks/pre-push"
 g "$FAKE" config core.hooksPath "$FAKE/elsewhere/.githooks"
 
@@ -75,7 +81,8 @@ refused() { claude_push "$2" "$3"; expect "$1" refused; }
 claude_hook() {
   local payload
   payload="$(node -e 'process.stdout.write(JSON.stringify({tool_name:"Bash",cwd:process.argv[2],tool_input:{command:process.argv[1]}}))' "$1" "$2")"
-  ERR="$(printf '%s' "$payload" | CLAUDE_PROJECT_DIR="$2" bash "$CLAUDE_HOOK" 2>&1 >/dev/null)"
+  # As in real use: the project is the main repo; the command may run elsewhere.
+  ERR="$(printf '%s' "$payload" | CLAUDE_PROJECT_DIR="$TMP" bash "$CLAUDE_HOOK" 2>&1 >/dev/null)"
   STATUS=$?
 }
 hook_allows() { claude_hook "$2" "${3:-$TMP}"; expect "$1" 0; }
@@ -167,6 +174,13 @@ hook_blocks "unset CLAUDECODE"                "unset CLAUDECODE; git push origin
 hook_allows "CLAUDECODE only in a message"    "git commit -m \"skip CLAUDECODE docs\" && git push origin main"
 hook_allows "hooksPath ./.githooks"           "git config core.hooksPath ./.githooks"
 hook_allows "hooksPath .githooks/"            "git config core.hooksPath .githooks/"
+hook_allows "push piped into grep -C 3"       "git push origin main 2>&1 | grep -C 3 error"
+hook_allows "push in an unrelated repo"       "cd $UNRELATED && git push"
+hook_allows "cd \"path with spaces\""         "cd \"$SPACED\" && git push"
+hook_allows "cd -P dir"                       "cd -P $WT && git push"
+hook_allows "CLAUDECODE= in a commit message" "git commit -m \"doc: hook needs CLAUDECODE=1\" && git push origin main"
+hook_allows "grep GIT_CONFIG_COUNT="          "grep -rn GIT_CONFIG_COUNT= ."
+hook_blocks "export CLAUDECODE=0"             "export CLAUDECODE=0; git push origin main"
 hook_allows "commit message: push --no-verify" "git commit -m \"fix push --no-verify docs\""
 
 echo "# installing the git hook (pnpm install → prepare)"
@@ -186,6 +200,8 @@ expect "no warning for an absolute path to the repo's own .githooks" quiet
 g "$TMP" config core.hooksPath .githooks
 (cd "$BASE" && node "$INSTALL" >/dev/null 2>&1); STATUS=$?
 expect "no-op outside a git repo (CI/Railway builds)" 0
+(cd "$REMOTE" && node "$INSTALL" >/dev/null 2>&1); STATUS=$?
+expect "no-op in a bare repo (no work tree)" 0
 hook_blocks "push where the git hook isn't installed" "git push" "$BARE_REPO"
 
 echo "# mark-reviewed"
