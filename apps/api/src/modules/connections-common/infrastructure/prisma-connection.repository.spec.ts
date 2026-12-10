@@ -215,6 +215,30 @@ describe("PrismaConnectionRepository (integration)", () => {
     expect(found?.refreshToken).toEqual("secret-refresh");
   });
 
+  describe("findTenantIdByBusinessAndProvider (LR-07 part 3)", () => {
+    it("returns null when the business has no connection for the provider", async () => {
+      expect(await repo.findTenantIdByBusinessAndProvider(businessId, "xero")).toBeNull();
+    });
+
+    it("returns the stored tenant id without decrypting tokens (works even if they are unreadable)", async () => {
+      await prisma.connection.create({
+        data: {
+          businessId,
+          provider: "xero",
+          status: "error",
+          accessToken: "not-valid-ciphertext",
+          refreshToken: "not-valid-ciphertext",
+          tokenExpiresAt: new Date("2030-01-01"),
+          realmId: "tenant-1",
+        },
+      });
+
+      expect(await repo.findTenantIdByBusinessAndProvider(businessId, "xero")).toEqual(
+        "tenant-1",
+      );
+    });
+  });
+
   describe("findById", () => {
     it("returns null for missing id", async () => {
       const found = await repo.findById("00000000-0000-0000-0000-000000000000");

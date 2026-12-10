@@ -100,6 +100,17 @@ export class PrismaConnectionRepository implements ConnectionRepository {
     return this.toDomain(row);
   }
 
+  async findTenantIdByBusinessAndProvider(
+    businessId: string,
+    provider: ProviderName,
+  ): Promise<string | null> {
+    const row = await this.prisma.connection.findFirst({
+      where: { businessId, provider },
+      select: { realmId: true },
+    });
+    return row?.realmId ?? null;
+  }
+
   async findById(id: string): Promise<Connection | null> {
     const row = await this.prisma.connection.findFirst({ where: { id } });
     return row ? this.toDomain(row) : null;
