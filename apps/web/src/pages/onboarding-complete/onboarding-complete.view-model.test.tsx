@@ -256,6 +256,20 @@ describe("useOnboardingCompleteViewModel — error branch (unchanged)", () => {
     expect(result.current.ctaLabel).toMatch(/reconnect/i);
   });
 
+  it("explains a refused reconnect to a different company (reason=different_company)", () => {
+    const { result } = renderHook(() => useOnboardingCompleteViewModel(), {
+      wrapper: wrapperFor("/onboarding/complete?status=error&reason=different_company"),
+    });
+    expect(result.current.status).toEqual("error");
+    if (result.current.status !== "error") return;
+    expect(result.current.title).toMatch(/different company/i);
+    expect(result.current.body).toEqual(
+      "This is a different company than the one connected to this business. Reconnect the same company.",
+    );
+    expect(result.current.ctaLabel).toMatch(/reconnect/i);
+    expect(result.current.ctaHref).toEqual("/onboarding");
+  });
+
   it("renders generic tenant failure copy for reason=tenant_fetch_failed", () => {
     const { result } = renderHook(() => useOnboardingCompleteViewModel(), {
       wrapper: wrapperFor(
