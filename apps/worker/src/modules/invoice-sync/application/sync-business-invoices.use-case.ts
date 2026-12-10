@@ -11,12 +11,15 @@ import {
   type InvoiceSyncProviderMap,
   RateLimitError,
 } from "../domain/invoice-sync.provider";
+import { nextBusinessHour } from "@nudge/shared";
 import {
   CUSTOMER_REPOSITORY,
   INVOICE_REPOSITORY,
+  SEQUENCE_RUN_REPOSITORY,
   SYNC_CONNECTION_READER,
   type CustomerRepository,
   type InvoiceRepository,
+  type SequenceRunRepository,
   type SyncConnectionReader,
 } from "../domain/repositories";
 import { RefreshTokenUseCase } from "../../token-refresh/application/refresh-token.use-case";
@@ -43,6 +46,8 @@ export class SyncBusinessInvoicesUseCase {
     @Inject(CUSTOMER_REPOSITORY)
     private readonly customers: CustomerRepository,
     private readonly refreshTokens: RefreshTokenUseCase,
+    @Inject(SEQUENCE_RUN_REPOSITORY)
+    private readonly runs: SequenceRunRepository,
   ) {}
 
   async execute(
@@ -223,6 +228,48 @@ export class SyncBusinessInvoicesUseCase {
       provider: connection.provider,
       cursorAdvancedTo: lastSeenUpdatedAt.toISOString(),
       customersTouched: touchedCustomerExtIds.size,
+    });
+
+    if (connection.id) {
+      await this.resumeHeldFollowUps(connection.id, businessId, provider.name, now);
+    }
+  }
+
+  /**
+   * Only reached when the sync finished without throwing. Records the sync so
+   * follow-ups may send again (LR-07). On the first sync since (re)connect,
+   * paid/voided invoices have already been stopped above, so any run still
+   * active and overdue was held during the outage: move it to the next
+   * business hour instead of sending it immediately.
+   */
+  private async resumeHeldFollowUps(
+    connectionId: string,
+    businessId: string,
+    provider: string,
+    now: Date,
+  ): Promise<void> {
+    const { firstSyncSinceConnect, businessTimezone } = await this.reader.markSynced(
+      businessId,
+      connectionId,
+      now,
+    );
+    if (!firstSyncSinceConnect) return;
+
+    const resumeAt = nextBusinessHour(now, businessTimezone);
+    const rescheduledRuns = await this.runs.rescheduleOverdueActiveRuns(
+      businessId,
+      provider,
+      now,
+      resumeAt,
+    );
+    this.logger.log({
+      msg: "First sync since connect — held follow-ups resume at next business hour",
+      event: "invoice_sync_first_after_connect",
+      businessId,
+      connectionId,
+      provider,
+      rescheduledRuns,
+      resumeAt: resumeAt.toISOString(),
     });
   }
 

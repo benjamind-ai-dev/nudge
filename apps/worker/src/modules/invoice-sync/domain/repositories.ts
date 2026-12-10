@@ -167,4 +167,15 @@ export interface SyncConnectionReader {
 
   /** Persist the advanced sync cursor on connections.sync_cursor. */
   updateSyncCursor(id: string, cursor: Date): Promise<void>;
+
+  /**
+   * Record that a sync finished (connections.last_synced_at = syncedAt).
+   * `firstSyncSinceConnect` is true when it was null before, i.e. this is the
+   * first finished sync since the connection was created or reconnected.
+   */
+  markSynced(
+    businessId: string,
+    id: string,
+    syncedAt: Date,
+  ): Promise<{ firstSyncSinceConnect: boolean; businessTimezone: string }>;
 }

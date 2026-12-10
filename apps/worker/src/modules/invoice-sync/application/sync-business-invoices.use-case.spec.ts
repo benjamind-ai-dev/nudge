@@ -15,8 +15,10 @@ import {
 import type {
   CustomerRepository,
   InvoiceRepository,
+  SequenceRunRepository,
   SyncConnectionReader,
 } from "../domain/repositories";
+import { nextBusinessHour } from "@nudge/shared";
 import type {
   CanonicalCustomer,
   CanonicalInvoice,
@@ -88,6 +90,7 @@ describe("SyncBusinessInvoicesUseCase", () => {
   let invoiceRepo: jest.Mocked<InvoiceRepository>;
   let customerRepo: jest.Mocked<CustomerRepository>;
   let refresh: jest.Mocked<RefreshTokenUseCaseLike>;
+  let runRepo: jest.Mocked<SequenceRunRepository>;
   let useCase: SyncBusinessInvoicesUseCase;
 
   beforeEach(() => {
@@ -102,7 +105,14 @@ describe("SyncBusinessInvoicesUseCase", () => {
       findAllSyncable: jest.fn(),
       findById: jest.fn(),
       updateSyncCursor: jest.fn(),
+      markSynced: jest
+        .fn()
+        .mockResolvedValue({ firstSyncSinceConnect: false, businessTimezone: "UTC" }),
     } as unknown as jest.Mocked<SyncConnectionReader>;
+    runRepo = {
+      stopActiveRunsForInvoice: jest.fn(),
+      rescheduleOverdueActiveRuns: jest.fn().mockResolvedValue(0),
+    } as unknown as jest.Mocked<SequenceRunRepository>;
     invoiceRepo = {
       findPriorStatesByExternalIds: jest.fn().mockResolvedValue(new Map()),
       applyChange: jest.fn().mockResolvedValue(defaultApplyChangeResult),
@@ -121,6 +131,7 @@ describe("SyncBusinessInvoicesUseCase", () => {
       invoiceRepo,
       customerRepo,
       refresh as unknown as import("../../token-refresh/application/refresh-token.use-case").RefreshTokenUseCase,
+      runRepo,
     );
   });
 
@@ -439,5 +450,62 @@ describe("SyncBusinessInvoicesUseCase", () => {
     expect(provider.fetchPage).toHaveBeenCalledTimes(1);
     expect(invoiceRepo.applyChange).not.toHaveBeenCalled();
     expect(reader.updateSyncCursor).not.toHaveBeenCalled();
+  });
+
+  describe("after sync (LR-07: resume held follow-ups safely after reconnect)", () => {
+    const onePage = () =>
+      provider.fetchPage.mockResolvedValueOnce({
+        invoices: [mkInvoice()],
+        customers: [mkCustomer()],
+        hasMore: false,
+      });
+
+    it("marks the connection synced after a successful sync", async () => {
+      reader.findById.mockResolvedValue(mkConnection());
+      onePage();
+
+      await useCase.execute("conn-1");
+
+      expect(reader.markSynced).toHaveBeenCalledTimes(1);
+      expect(reader.markSynced).toHaveBeenCalledWith("biz-1", "conn-1", NOW);
+    });
+
+    it("does not mark synced when the sync throws", async () => {
+      reader.findById.mockResolvedValue(mkConnection());
+      provider.fetchPage.mockRejectedValueOnce(new Error("provider down"));
+
+      await expect(useCase.execute("conn-1")).rejects.toThrow("provider down");
+
+      expect(reader.markSynced).not.toHaveBeenCalled();
+      expect(runRepo.rescheduleOverdueActiveRuns).not.toHaveBeenCalled();
+    });
+
+    it("on first sync since connect, reschedules overdue runs to the next business hour", async () => {
+      reader.findById.mockResolvedValue(mkConnection());
+      reader.markSynced.mockResolvedValue({
+        firstSyncSinceConnect: true,
+        businessTimezone: "America/New_York",
+      });
+      onePage();
+
+      await useCase.execute("conn-1");
+
+      expect(runRepo.rescheduleOverdueActiveRuns).toHaveBeenCalledWith(
+        "biz-1",
+        "quickbooks",
+        NOW,
+        nextBusinessHour(NOW, "America/New_York"),
+      );
+    });
+
+    it("does not reschedule on later syncs", async () => {
+      reader.findById.mockResolvedValue(mkConnection());
+      onePage();
+
+      await useCase.execute("conn-1");
+
+      expect(reader.markSynced).toHaveBeenCalled();
+      expect(runRepo.rescheduleOverdueActiveRuns).not.toHaveBeenCalled();
+    });
   });
 });
