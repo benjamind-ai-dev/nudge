@@ -126,6 +126,27 @@ export class CompleteConnectionUseCase {
     }
 
     try {
+      // A business keeps one company per provider. Reconnecting to a
+      // different QuickBooks company / Xero org would replace it, leaving the
+      // old company's invoices unsynced while their follow-ups resume
+      // (LR-07). Another company is a separate business (MB-01).
+      // Reads only the stored tenant id (no token decryption), so a reconnect
+      // can still repair a connection whose stored tokens are unreadable.
+      const existingTenantId =
+        await this.connections.findTenantIdByBusinessAndProvider(
+          payload.businessId,
+          payload.provider,
+        );
+      if (existingTenantId && existingTenantId !== tenantId) {
+        this.logger.warn({
+          msg: "Reconnect to a different company refused",
+          event: "connection_different_company_refused",
+          businessId: payload.businessId,
+          provider: payload.provider,
+        });
+        return { redirectUrl: this.errUrl("different_company") };
+      }
+
       const connection = Connection.create(
         {
           businessId: payload.businessId,

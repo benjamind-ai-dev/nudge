@@ -14,6 +14,15 @@ export interface ConnectionRepository {
     businessId: string,
     provider: ProviderName,
   ): Promise<Connection | null>;
+  /**
+   * The stored external tenant id (QuickBooks realmId / Xero tenantId) for
+   * this business+provider, or null when there is no row or none recorded.
+   * Reads no tokens, so it works even when stored tokens can't be decrypted.
+   */
+  findTenantIdByBusinessAndProvider(
+    businessId: string,
+    provider: ProviderName,
+  ): Promise<string | null>;
   findById(id: string): Promise<Connection | null>;
   findDueForRefresh(expiringBefore: Date): Promise<Connection[]>;
   updateStatus(

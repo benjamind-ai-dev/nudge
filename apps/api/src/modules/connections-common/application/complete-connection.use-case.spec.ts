@@ -13,7 +13,11 @@ const ERR = (reason: string) =>
 
 describe("CompleteConnectionUseCase", () => {
   let stateService: { consume: jest.Mock };
-  let connectionRepo: { upsertByBusinessAndProvider: jest.Mock };
+  let connectionRepo: {
+    upsertByBusinessAndProvider: jest.Mock;
+    findByBusinessAndProvider: jest.Mock;
+    findTenantIdByBusinessAndProvider: jest.Mock;
+  };
   let invoiceSyncQueue: jest.Mocked<Queue>;
   let config: { get: jest.Mock };
   let xeroProvider: jest.Mocked<OAuthProvider>;
@@ -30,6 +34,11 @@ describe("CompleteConnectionUseCase", () => {
           Object.defineProperty(c, "id", { value: "saved-conn-id", writable: false, configurable: true });
           return c;
         }),
+      // Decrypts stored tokens; the reconnect check must not depend on it.
+      findByBusinessAndProvider: jest
+        .fn()
+        .mockRejectedValue(new Error("EncryptionError: cannot decrypt stored token")),
+      findTenantIdByBusinessAndProvider: jest.fn().mockResolvedValue(null),
     };
     invoiceSyncQueue = { add: jest.fn().mockResolvedValue({}) } as unknown as jest.Mocked<Queue>;
     config = {
@@ -164,6 +173,44 @@ describe("CompleteConnectionUseCase", () => {
     });
     expect(qbProvider.resolveTenantId).toHaveBeenCalledWith(goodTokens, {
       realmId: "realm-1",
+    });
+  });
+
+  describe("reconnect to a different company (LR-07 part 3)", () => {
+    beforeEach(() => {
+      stateService.consume.mockResolvedValue({ businessId: "b", provider: "xero" });
+      xeroProvider.exchangeCode.mockResolvedValue(goodTokens);
+      xeroProvider.resolveTenantId.mockResolvedValue("tenant-NEW");
+    });
+
+    it("refuses when the business is already connected to a different organisation", async () => {
+      connectionRepo.findTenantIdByBusinessAndProvider.mockResolvedValue("tenant-OLD");
+
+      const { redirectUrl } = await useCase.execute(baseInput());
+
+      expect(redirectUrl).toEqual(ERR("different_company"));
+      expect(connectionRepo.findTenantIdByBusinessAndProvider).toHaveBeenCalledWith("b", "xero");
+      expect(connectionRepo.upsertByBusinessAndProvider).not.toHaveBeenCalled();
+      expect(invoiceSyncQueue.add).not.toHaveBeenCalled();
+    });
+
+    it("reconnects as usual when it is the same organisation (even if stored tokens are unreadable)", async () => {
+      connectionRepo.findTenantIdByBusinessAndProvider.mockResolvedValue("tenant-NEW");
+
+      const { redirectUrl } = await useCase.execute(baseInput());
+
+      expect(redirectUrl).toEqual(SUCCESS);
+      expect(connectionRepo.upsertByBusinessAndProvider).toHaveBeenCalledTimes(1);
+      expect(invoiceSyncQueue.add).toHaveBeenCalledTimes(1);
+    });
+
+    it("connects as usual when there is no recorded organisation", async () => {
+      connectionRepo.findTenantIdByBusinessAndProvider.mockResolvedValue(null);
+
+      const { redirectUrl } = await useCase.execute(baseInput());
+
+      expect(redirectUrl).toEqual(SUCCESS);
+      expect(connectionRepo.upsertByBusinessAndProvider).toHaveBeenCalledTimes(1);
     });
   });
 

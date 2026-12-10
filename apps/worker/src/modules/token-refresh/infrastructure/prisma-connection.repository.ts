@@ -70,6 +70,13 @@ export class PrismaConnectionRepository implements ConnectionRepository {
     return this.toDomain(row);
   }
 
+  async findTenantIdByBusinessAndProvider(
+    _businessId: string,
+    _provider: ProviderName,
+  ): Promise<string | null> {
+    throw new Error("findTenantIdByBusinessAndProvider is API-only");
+  }
+
   async findById(id: string): Promise<Connection | null> {
     const row = await this.prisma.connection.findFirst({ where: { id } });
     return row ? this.toDomain(row) : null;

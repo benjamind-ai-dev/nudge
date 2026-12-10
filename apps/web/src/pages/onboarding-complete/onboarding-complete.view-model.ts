@@ -29,6 +29,11 @@ const ERROR_COPY: Record<
     body: "Nudge connects to one organisation at a time. Please reconnect and choose a single organisation when prompted.",
     ctaLabel: "Reconnect",
   },
+  different_company: {
+    title: "This is a different company",
+    body: "This is a different company than the one connected to this business. Reconnect the same company.",
+    ctaLabel: "Reconnect",
+  },
   internal_error: {
     title: "Something went wrong on our end",
     body: "We hit an unexpected problem saving the connection. Please try again in a moment.",
