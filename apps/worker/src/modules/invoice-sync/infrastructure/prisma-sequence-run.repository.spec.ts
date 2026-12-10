@@ -6,6 +6,7 @@ import {
   type SequenceRunStatus,
 } from "@nudge/shared";
 import { randomUUID } from "crypto";
+import { PRISMA_CLIENT } from "../../../common/database/database.module";
 import { PrismaSequenceRunRepository } from "./prisma-sequence-run.repository";
 
 describe("PrismaSequenceRunRepository (integration)", () => {
@@ -22,7 +23,10 @@ describe("PrismaSequenceRunRepository (integration)", () => {
     prisma = new PrismaClient();
     await prisma.$connect();
     const module = await Test.createTestingModule({
-      providers: [PrismaSequenceRunRepository],
+      providers: [
+        PrismaSequenceRunRepository,
+        { provide: PRISMA_CLIENT, useValue: prisma },
+      ],
     }).compile();
     repo = module.get(PrismaSequenceRunRepository);
   });
@@ -288,5 +292,181 @@ describe("PrismaSequenceRunRepository (integration)", () => {
     expect(row.status).toBe("stopped");
     expect(row.stoppedReason).toBe(STOPPED_REASONS.PAYMENT_RECEIVED);
     expect(row.completedAt?.toISOString()).toBe(completedAt.toISOString());
+  });
+
+  describe("rescheduleOverdueActiveRuns (LR-07: resume held runs after reconnect)", () => {
+    const overdueBefore = new Date("2026-12-10T12:00:00Z");
+    const resumeAt = new Date("2026-12-11T14:00:00Z");
+    const overdue = new Date("2026-12-01T09:00:00Z");
+
+    async function seedInvoiceFor(
+      forBusinessId: string,
+      forCustomerId: string,
+      provider: "quickbooks" | "xero",
+    ): Promise<string> {
+      const invoice = await prisma.invoice.create({
+        data: {
+          businessId: forBusinessId,
+          customerId: forCustomerId,
+          externalId: `inv-${randomUUID()}`,
+          provider,
+          amountCents: 10_000,
+          amountPaidCents: 0,
+          balanceDueCents: 10_000,
+          currency: "USD",
+          dueDate: new Date("2026-01-01"),
+          status: "overdue",
+        },
+        select: { id: true },
+      });
+      return invoice.id;
+    }
+
+    async function seedScheduledRun(
+      invoiceId: string,
+      status: SequenceRunStatus,
+      nextSendAt: Date,
+      forSequenceId = sequenceId,
+    ): Promise<string> {
+      const run = await prisma.sequenceRun.create({
+        data: {
+          invoiceId,
+          sequenceId: forSequenceId,
+          status,
+          nextSendAt,
+          startedAt: new Date("2026-01-01T00:00:00Z"),
+        },
+        select: { id: true },
+      });
+      return run.id;
+    }
+
+    async function nextSendAtOf(runId: string): Promise<string | undefined> {
+      const row = await prisma.sequenceRun.findUniqueOrThrow({ where: { id: runId } });
+      return row.nextSendAt?.toISOString();
+    }
+
+    it("moves overdue active runs of this business+provider to resumeAt", async () => {
+      const invoiceId = await seedInvoiceFor(businessId, customerId, "quickbooks");
+      const runId = await seedScheduledRun(invoiceId, SEQUENCE_RUN_STATUSES.ACTIVE, overdue);
+
+      const count = await repo.rescheduleOverdueActiveRuns(
+        businessId,
+        "quickbooks",
+        overdueBefore,
+        resumeAt,
+      );
+
+      expect(count).toBe(1);
+      expect(await nextSendAtOf(runId)).toBe(resumeAt.toISOString());
+    });
+
+    it("leaves runs with nextSendAt >= overdueBefore alone", async () => {
+      const invoiceId = await seedInvoiceFor(businessId, customerId, "quickbooks");
+      const future = new Date("2026-12-20T09:00:00Z");
+      const runId = await seedScheduledRun(invoiceId, SEQUENCE_RUN_STATUSES.ACTIVE, future);
+
+      const count = await repo.rescheduleOverdueActiveRuns(
+        businessId,
+        "quickbooks",
+        overdueBefore,
+        resumeAt,
+      );
+
+      expect(count).toBe(0);
+      expect(await nextSendAtOf(runId)).toBe(future.toISOString());
+    });
+
+    it("leaves paused and stopped runs alone", async () => {
+      const pausedInvoice = await seedInvoiceFor(businessId, customerId, "quickbooks");
+      const stoppedInvoice = await seedInvoiceFor(businessId, customerId, "quickbooks");
+      const pausedId = await seedScheduledRun(pausedInvoice, SEQUENCE_RUN_STATUSES.PAUSED, overdue);
+      const stoppedId = await seedScheduledRun(stoppedInvoice, SEQUENCE_RUN_STATUSES.STOPPED, overdue);
+
+      const count = await repo.rescheduleOverdueActiveRuns(
+        businessId,
+        "quickbooks",
+        overdueBefore,
+        resumeAt,
+      );
+
+      expect(count).toBe(0);
+      expect(await nextSendAtOf(pausedId)).toBe(overdue.toISOString());
+      expect(await nextSendAtOf(stoppedId)).toBe(overdue.toISOString());
+    });
+
+    it("leaves runs of the other provider alone", async () => {
+      const xeroInvoice = await seedInvoiceFor(businessId, customerId, "xero");
+      const runId = await seedScheduledRun(xeroInvoice, SEQUENCE_RUN_STATUSES.ACTIVE, overdue);
+
+      const count = await repo.rescheduleOverdueActiveRuns(
+        businessId,
+        "quickbooks",
+        overdueBefore,
+        resumeAt,
+      );
+
+      expect(count).toBe(0);
+      expect(await nextSendAtOf(runId)).toBe(overdue.toISOString());
+    });
+
+    it("leaves other businesses' runs alone", async () => {
+      const otherAccount = await prisma.account.create({
+        data: {
+          name: "Other",
+          email: `o-${randomUUID()}@example.com`,
+          plan: "starter",
+          status: "active",
+          maxBusinesses: 1,
+        },
+      });
+      const other = await prisma.business.create({
+        data: {
+          accountId: otherAccount.id,
+          name: "Other Biz",
+          accountingProvider: "quickbooks",
+          senderName: "Other",
+          senderEmail: "o@example.com",
+          timezone: "UTC",
+        },
+      });
+      const otherCustomer = await prisma.customer.create({
+        data: {
+          businessId: other.id,
+          externalId: `cust-${randomUUID()}`,
+          provider: "quickbooks",
+          companyName: "Other Co",
+        },
+      });
+      const otherSequence = await prisma.sequence.create({
+        data: { businessId: other.id, name: "Other Sequence" },
+      });
+      try {
+        const otherInvoice = await seedInvoiceFor(other.id, otherCustomer.id, "quickbooks");
+        const otherRunId = await seedScheduledRun(
+          otherInvoice,
+          SEQUENCE_RUN_STATUSES.ACTIVE,
+          overdue,
+          otherSequence.id,
+        );
+
+        const count = await repo.rescheduleOverdueActiveRuns(
+          businessId,
+          "quickbooks",
+          overdueBefore,
+          resumeAt,
+        );
+
+        expect(count).toBe(0);
+        expect(await nextSendAtOf(otherRunId)).toBe(overdue.toISOString());
+      } finally {
+        await prisma.sequenceRun.deleteMany({ where: { sequenceId: otherSequence.id } });
+        await prisma.sequence.deleteMany({ where: { businessId: other.id } });
+        await prisma.invoice.deleteMany({ where: { businessId: other.id } });
+        await prisma.customer.deleteMany({ where: { businessId: other.id } });
+        await prisma.business.deleteMany({ where: { id: other.id } });
+        await prisma.account.deleteMany({ where: { id: otherAccount.id } });
+      }
+    });
   });
 });

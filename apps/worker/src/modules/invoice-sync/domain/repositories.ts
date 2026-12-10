@@ -142,6 +142,20 @@ export interface SequenceRunRepository {
     reason: StoppedReason,
     completedAt: Date,
   ): Promise<string[]>;
+
+  /**
+   * Move every ACTIVE run of this business whose invoice comes from
+   * `provider` and whose nextSendAt is before `overdueBefore` to `resumeAt`.
+   * Used after the first sync following a reconnect, so follow-ups held
+   * during the outage resume in business hours (LR-07). Paused and stopped
+   * runs are left alone. Returns the number of runs moved.
+   */
+  rescheduleOverdueActiveRuns(
+    businessId: string,
+    provider: string,
+    overdueBefore: Date,
+    resumeAt: Date,
+  ): Promise<number>;
 }
 
 export interface SyncConnectionReader {
