@@ -138,10 +138,17 @@ export class GenerateWeeklySummaryUseCase {
 
     const subject = `Your Nudge weekly summary — week of ${format(new Date(input.weekStartsAt), "MMM d, yyyy")}`;
 
+    // Always From our own address: sending From the business's address fails
+    // DMARC (we can't sign for their domain) and lands in spam (LR-04e).
+    // The display name names the business so an owner with several
+    // businesses can tell the summaries apart.
+    const notificationsEmail = this.config.get("NOTIFICATIONS_EMAIL", { infer: true });
+    const from = `${business.senderName} via Nudge <${notificationsEmail}>`;
+
     const messageIds: string[] = [];
     for (const r of recipients) {
       const result = await this.sender.send({
-        from: `${business.senderName} <${business.senderEmail}>`,
+        from,
         to: r.email,
         subject,
         html: rendered.html,
