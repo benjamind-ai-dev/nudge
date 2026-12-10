@@ -1,0 +1,38 @@
+#!/bin/bash
+# git pre-push hook: Claude may only push commits that passed a fresh-context
+# code review (CLAUDE.md rule 3, "The builder doesn't grade").
+#
+# Git hands this hook the exact commits being sent, in the repository (or
+# worktree) that is pushing, however the push command was written. Every one
+# must equal the commit recorded by `node scripts/mark-reviewed.mjs`.
+# Deletions send nothing and pass. Pushes by a person (no CLAUDECODE=1) pass.
+#
+# Installed by `pnpm install` (prepare: git config core.hooksPath .githooks).
+# Tests: bash .claude/hooks/require-review-before-push.test.sh
+
+[ "${CLAUDECODE:-}" = "1" ] || exit 0
+
+GIT_DIR_ABS="$(git rev-parse --absolute-git-dir)" || exit 1
+RECORD=""
+if [ -f "$GIT_DIR_ABS/nudge-reviewed-head" ]; then
+  RECORD="$(tr -d '[:space:]' < "$GIT_DIR_ABS/nudge-reviewed-head")"
+fi
+
+while read -r local_ref local_sha _remote_ref _remote_sha; do
+  # All zeros = deleting a remote ref: no commits sent.
+  if [[ "$local_sha" =~ ^0+$ ]]; then
+    continue
+  fi
+  commit="$(git rev-parse --verify --quiet "${local_sha}^{commit}")"
+  if [ -z "$commit" ] || [ "$commit" != "$RECORD" ]; then
+    {
+      echo "Push refused: ${local_ref} at ${commit:0:7} has not passed a fresh code review."
+      echo "Run /code-review on main...HEAD, fix what it finds, then run"
+      echo "  node scripts/mark-reviewed.mjs"
+      echo "and push again. A commit added after the review needs a new review."
+    } >&2
+    exit 1
+  fi
+done
+
+exit 0
