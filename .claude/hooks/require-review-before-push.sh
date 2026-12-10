@@ -24,7 +24,8 @@ read_field() {
     });' "$1" 2>/dev/null
 }
 COMMAND="$(read_field command)" || COMMAND="$INPUT"
-COMMAND="${COMMAND//$'\\\n'/}" # join `\`-newline continuations
+CONTINUATION=$'\\\n'
+COMMAND="${COMMAND//"$CONTINUATION"/}" # join `\`-newline continuations (quoted: literal match)
 CWD="$(read_field cwd)"
 [ -n "$CWD" ] || CWD="${CLAUDE_PROJECT_DIR:-.}"
 
@@ -38,10 +39,14 @@ matches() { printf '%s' "$COMMAND" | grep -Eio -- "$1"; }
 SEG='[^;&|[:cntrl:]]*' # within one simple command
 WS='[[:space:]]'
 # `git` [global options [values]] `push` — git's push subcommand, not `stash push`.
-GIT_PUSH="(^|[^[:alnum:]_./-])git(${WS}+-{1,2}[[:alnum:]][^[:space:]]*(${WS}+[^-[:space:]][^[:space:]]*)?)*${WS}+push(${WS}|\$)"
+GIT="(^|[^[:alnum:]_.-])([^[:space:]\"'=]*/)?git" # git, or git by full path
+GIT_PUSH="${GIT}(${WS}+-{1,2}[[:alnum:]][^[:space:]]*(${WS}+[^-[:space:]][^[:space:]]*)?)*${WS}+push(${WS}|\$)"
+GIT_CONFIG="${GIT}${SEG}(${WS}config${WS}|${WS}-c${WS})${SEG}"
 
 # --- core.hooksPath must stay .githooks -------------------------------------
-if has "--unset(-all)?${WS}+core\.hookspath" || has "GIT_CONFIG_(PARAMETERS|COUNT|KEY_)"; then
+if has "${GIT_CONFIG}(--unset(-all)?|unset)${WS}+core\.hookspath" \
+  || has "${GIT_CONFIG}--remove-section${WS}+core(${WS}|\$)" \
+  || has "GIT_CONFIG_(PARAMETERS|COUNT|KEY_[0-9]+)="; then
   block "that would switch off the review check (.githooks/pre-push)."
 fi
 while IFS= read -r setting; do
@@ -51,10 +56,10 @@ while IFS= read -r setting; do
   if [ -n "$value" ] && [ "$value" != ".githooks" ] && [ "$value" != "${CLAUDE_PROJECT_DIR:-}/.githooks" ]; then
     block "setting core.hooksPath to \"$value\" would switch off the review check (.githooks/pre-push)."
   fi
-done < <(matches "(config|-c)${SEG}core\.hookspath([=[:space:]]+[^[:space:];&|)]*)?")
+done < <(matches "${GIT_CONFIG}core\.hookspath([=[:space:]]+[^[:space:];&|)]*)?")
 
 # --- --no-verify skips git hooks ---------------------------------------------
-if has "push${SEG}--no-ver" || has "--no-ver${SEG}push" || { has "alias\." && has "--no-ver"; }; then
+if has "${GIT_PUSH}${SEG}--no-ver" || has "${GIT}${SEG}-c${WS}+[\"']?alias\.${SEG}--no-ver"; then
   block "--no-verify skips the review check (.githooks/pre-push). Get the commit reviewed instead."
 fi
 
@@ -66,24 +71,36 @@ if has "CLAUDECODE" || has "env${WS}+(-[[:alnum:]]*${WS}+)*-i(${WS}|\$)"; then
 fi
 
 # --- the git hook must be installed wherever the push runs --------------------
+# Every directory the command may push from: the start dir, then each
+# cd/pushd (resolved one after another) and each git -C target.
 dirs=("$CWD")
-while IFS= read -r target; do
-  [ -z "$target" ] && continue
-  target="$(printf '%s' "$target" | sed -E 's/^(cd|pushd|-C)[[:space:]]+//; s/["'\'']//g')"
+here="$CWD"
+while IFS= read -r step; do
+  [ -z "$step" ] && continue
+  verb="${step%%[[:space:]]*}"
+  target="$(printf '%s' "$step" | sed -E 's/^(cd|pushd|-C)[[:space:]]+//; s/["'\'']//g')"
   case "$target" in
-    /*) dirs+=("$target") ;;
-    "~"*) dirs+=("$HOME${target#\~}") ;;
-    *) dirs+=("$CWD/$target") ;;
+    /*) ;;
+    "~"*) target="$HOME${target#\~}" ;;
+    *) target="$here/$target" ;;
   esac
+  dirs+=("$target")
+  [ "$verb" = "-C" ] || here="$target"
 done < <(matches "(^|[[:space:];&|(])(cd|pushd|-C)${WS}+[^[:space:];&|)]+" | sed -E 's/^[[:space:];&|(]+//')
 
+# The hook must be the checkout's own .githooks/pre-push, present and
+# executable. Branches cut before the guard existed have no such file, and
+# git would then push without checking anything.
 for dir in "${dirs[@]}"; do
-  git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 || continue
-  hooks_path="$(git -C "$dir" config --get core.hooksPath 2>/dev/null)"
-  case "$hooks_path" in
-    .githooks | */.githooks) ;;
-    *) block "the review check isn't installed in $dir. Run \`pnpm install\` there (or: git config core.hooksPath .githooks) and push again." ;;
-  esac
+  top="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || continue
+  hook="$(git -C "$dir" rev-parse --path-format=absolute --git-path hooks/pre-push 2>/dev/null)"
+  own="$top/.githooks/pre-push"
+  if [ ! -x "$own" ]; then
+    block "the review check (.githooks/pre-push) isn't in $top: this branch predates it. Merge main into the branch first, then push."
+  fi
+  if [ "$(cd "$(dirname "$hook")" 2>/dev/null && pwd -P)" != "$(cd "$top/.githooks" && pwd -P)" ]; then
+    block "git in $top isn't using its own .githooks. Run \`pnpm install\` there (or: git config core.hooksPath .githooks) and push again."
+  fi
 done
 
 exit 0

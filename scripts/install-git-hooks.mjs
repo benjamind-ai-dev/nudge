@@ -7,6 +7,8 @@
 //   theirs and warns, rather than silently switching their hooks off.
 
 import { execFileSync } from "node:child_process";
+import { realpathSync } from "node:fs";
+import { join } from "node:path";
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 
@@ -23,8 +25,19 @@ try {
   /* unset */
 }
 
+const own = join(git("rev-parse", "--show-toplevel"), ".githooks");
+const resolvesToOwn = (p) => {
+  try {
+    return realpathSync(p) === realpathSync(own);
+  } catch {
+    return false;
+  }
+};
+
 if (current === "" || current === ".githooks") {
   git("config", "core.hooksPath", ".githooks");
+} else if (resolvesToOwn(current)) {
+  // Already this repo's own .githooks by absolute path: active, leave it.
 } else {
   process.stderr.write(
     `warning: core.hooksPath is "${current}", so .githooks/pre-push (review-before-push) is not active.\n` +

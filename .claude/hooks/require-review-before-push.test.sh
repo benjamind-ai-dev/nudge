@@ -17,26 +17,39 @@ BASE="$(cd "$(mktemp -d)" && pwd -P)"
 REMOTE="$BASE/remote.git"
 TMP="$BASE/repo"
 WT="$BASE/wt"
+OLD="$BASE/old"
 BARE_REPO="$BASE/no-hooks"
+FAKE="$BASE/fake-hooks"
 cleanup() { chmod -R u+w "$BASE" 2>/dev/null; rm -r "$BASE"; }
 trap cleanup EXIT
 
 g() { git -C "$1" "${@:2}"; }
 commit() { echo "$2" > "$1/$2.txt"; g "$1" add "$2.txt"; g "$1" commit -q -m "$2"; }
 
+# Like the real repo: .githooks is committed and core.hooksPath is relative,
+# and there is an old commit from before the hooks existed.
 git init -q --bare "$REMOTE"
 mkdir "$TMP"
 g "$TMP" init -q -b main
 g "$TMP" config user.email "test@example.com"
 g "$TMP" config user.name "test"
-g "$TMP" config core.hooksPath "$ROOT/.githooks"
 g "$TMP" remote add origin "$REMOTE"
 commit "$TMP" one
+g "$TMP" tag before-guard
+cp -R "$ROOT/.githooks" "$TMP/.githooks"
+g "$TMP" add .githooks; g "$TMP" commit -q -m hooks
+g "$TMP" config core.hooksPath .githooks
 g "$TMP" checkout -q -b other; commit "$TMP" other; g "$TMP" checkout -q main
 g "$TMP" worktree add -q -b wtb "$WT"
 commit "$WT" wt
+g "$TMP" worktree add -q -b oldb "$OLD" before-guard
+commit "$OLD" old
 
 mkdir "$BARE_REPO"; g "$BARE_REPO" init -q
+# A repo whose hooks dir is named .githooks but isn't its own.
+mkdir -p "$FAKE/elsewhere/.githooks"; g "$FAKE" init -q
+printf '#!/bin/sh\nexit 0\n' > "$FAKE/elsewhere/.githooks/pre-push"; chmod +x "$FAKE/elsewhere/.githooks/pre-push"
+g "$FAKE" config core.hooksPath "$FAKE/elsewhere/.githooks"
 
 pass=0
 fail=0
@@ -137,6 +150,14 @@ hook_blocks "unsetting CLAUDECODE"            "env -u CLAUDECODE git push origin
 hook_blocks "overriding CLAUDECODE"           "CLAUDECODE=0 git push origin main"
 hook_blocks "cd into a clone without the hook" "cd $BARE_REPO && git push"
 hook_blocks "-C into a clone without the hook" "git -C $BARE_REPO push"
+hook_blocks "branch from before the guard (no hook file)" "git push -u origin oldb" "$OLD"
+hook_blocks "hooks dir that isn't the repo's own" "git push" "$FAKE"
+hook_blocks "git by full path, no hook"       "/usr/bin/git push origin main" "$BARE_REPO"
+hook_blocks "chained cd into a clone without the hook" "cd $BASE && cd no-hooks && git push"
+hook_blocks "git config unset (new syntax)"   "git config unset core.hooksPath"
+hook_blocks "--remove-section core"           "git config --remove-section core"
+hook_allows "grep for a guarded word"         "grep -rn GIT_CONFIG_COUNT ."
+hook_allows "commit message: push --no-verify" "git commit -m \"fix push --no-verify docs\""
 
 echo "# installing the git hook (pnpm install → prepare)"
 INSTALL="$ROOT/scripts/install-git-hooks.mjs"
@@ -149,6 +170,10 @@ g "$BARE_REPO" config --unset core.hooksPath
 STATUS="$(g "$BARE_REPO" config --get core.hooksPath)"
 expect "sets .githooks when unset" ".githooks"
 g "$BARE_REPO" config --unset core.hooksPath
+g "$TMP" config core.hooksPath "$TMP/.githooks"
+ERR="$(cd "$TMP" && node "$INSTALL" 2>&1)"; STATUS="${ERR:-quiet}"
+expect "no warning for an absolute path to the repo's own .githooks" quiet
+g "$TMP" config core.hooksPath .githooks
 (cd "$BASE" && node "$INSTALL" >/dev/null 2>&1); STATUS=$?
 expect "no-op outside a git repo (CI/Railway builds)" 0
 hook_blocks "push where the git hook isn't installed" "git push" "$BARE_REPO"
