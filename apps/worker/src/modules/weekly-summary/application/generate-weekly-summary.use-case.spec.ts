@@ -15,8 +15,9 @@ const business = {
   accountId: "acc1",
   name: "Sandra's Bakery",
   timezone: "America/New_York",
-  senderEmail: "no-reply@nudge.io",
-  senderName: "Nudge",
+  // The business's own address: Nudge may not send From it (DMARC, LR-04e).
+  senderEmail: "accounts@sandrasbakery.com",
+  senderName: "Sandra's Bakery",
 };
 
 const owners = [
@@ -88,7 +89,13 @@ function makeMocks(overrides: { metrics?: BusinessMetrics } = {}): Mocks {
   };
 }
 
-const fakeConfig = { get: () => "http://localhost:5173" } as unknown as ConfigService<Env, true>;
+const CONFIG: Partial<Record<keyof Env, string>> = {
+  FRONTEND_URL: "http://localhost:5173",
+  NOTIFICATIONS_EMAIL: "notifications@paynudge.net",
+};
+const fakeConfig = {
+  get: (key: keyof Env) => CONFIG[key],
+} as unknown as ConfigService<Env, true>;
 
 function makeUseCase(m: Mocks) {
   return new GenerateWeeklySummaryUseCase(
@@ -116,6 +123,16 @@ describe("GenerateWeeklySummaryUseCase", () => {
     expect(saved.props.aiParagraph).toContain("Midwest Plastics");
     expect(saved.props.recipientEmails).toEqual(["sandra@bakery.com"]);
     expect(saved.props.resendMessageIds).toEqual(["rs_1"]);
+  });
+
+  it("sends From Nudge's notifications address, never the business's own address (LR-04e)", async () => {
+    const m = makeMocks();
+    await makeUseCase(m).execute({ businessId: "b1", weekStartsAt: "2026-05-04" });
+
+    const sent = m.sender.send.mock.calls[0][0];
+    expect(sent.from).toBe("Nudge <notifications@paynudge.net>");
+    expect(sent.from).not.toContain("sandrasbakery.com");
+    expect(sent.to).toBe("sandra@bakery.com");
   });
 
   it("skip rule: marks skipped when there's nothing to summarize, no email sent", async () => {
