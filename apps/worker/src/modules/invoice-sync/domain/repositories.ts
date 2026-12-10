@@ -142,6 +142,20 @@ export interface SequenceRunRepository {
     reason: StoppedReason,
     completedAt: Date,
   ): Promise<string[]>;
+
+  /**
+   * Move every ACTIVE run of this business whose invoice comes from
+   * `provider` and whose nextSendAt is before `overdueBefore` to `resumeAt`.
+   * Used after the first sync following a reconnect, so follow-ups held
+   * during the outage resume in business hours (LR-07). Paused and stopped
+   * runs are left alone. Returns the number of runs moved.
+   */
+  rescheduleOverdueActiveRuns(
+    businessId: string,
+    provider: string,
+    overdueBefore: Date,
+    resumeAt: Date,
+  ): Promise<number>;
 }
 
 export interface SyncConnectionReader {
@@ -153,4 +167,17 @@ export interface SyncConnectionReader {
 
   /** Persist the advanced sync cursor on connections.sync_cursor. */
   updateSyncCursor(id: string, cursor: Date): Promise<void>;
+
+  /**
+   * `syncedSinceConnect` is false while connections.last_synced_at is null,
+   * i.e. no sync has finished since the connection was created or reconnected
+   * and its follow-ups are held.
+   */
+  findSyncState(
+    businessId: string,
+    id: string,
+  ): Promise<{ syncedSinceConnect: boolean; businessTimezone: string }>;
+
+  /** Record that a sync finished: connections.last_synced_at = syncedAt. */
+  markSynced(businessId: string, id: string, syncedAt: Date): Promise<void>;
 }

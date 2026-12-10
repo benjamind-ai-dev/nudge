@@ -94,12 +94,17 @@ describe("PrismaMessageSendRepository (integration)", () => {
     await prisma.account.deleteMany({ where: { id: accountId } });
   });
 
-  async function addConnection(provider: "quickbooks" | "xero", status: string) {
+  async function addConnection(
+    provider: "quickbooks" | "xero",
+    status: string,
+    lastSyncedAt: Date | null = new Date(),
+  ) {
     await prisma.connection.create({
       data: {
         businessId,
         provider,
         status,
+        lastSyncedAt,
         accessToken: "x",
         refreshToken: "y",
         tokenExpiresAt: new Date(Date.now() + 60 * 60 * 1000),
@@ -181,6 +186,14 @@ describe("PrismaMessageSendRepository (integration)", () => {
       expect(await readyIds()).toEqual([xeroRunId]);
       expect(await repo.findRunById(qbRunId, businessId)).toBeNull();
       expect(await repo.findRunById(xeroRunId, businessId)).not.toBeNull();
+    });
+
+    it("holds a due run when connected but not yet synced since reconnect", async () => {
+      await addConnection("quickbooks", "connected", null);
+      const runId = await addDueRun("quickbooks");
+
+      expect(await readyIds()).toEqual([]);
+      expect(await repo.findRunById(runId, businessId)).toBeNull();
     });
 
     it("leaves a held run active so it resumes once reconnected", async () => {

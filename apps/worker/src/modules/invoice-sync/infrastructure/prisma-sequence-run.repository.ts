@@ -1,10 +1,31 @@
-import { Injectable } from "@nestjs/common";
+import { Inject, Injectable } from "@nestjs/common";
+import { PrismaClient } from "@nudge/database";
 import { SEQUENCE_RUN_STATUSES, type StoppedReason } from "@nudge/shared";
+import { PRISMA_CLIENT } from "../../../common/database/database.module";
 import type { PrismaTransactionClient } from "../../../common/database/prisma-tx";
 import type { SequenceRunRepository } from "../domain/repositories";
 
 @Injectable()
 export class PrismaSequenceRunRepository implements SequenceRunRepository {
+  constructor(@Inject(PRISMA_CLIENT) private readonly prisma: PrismaClient) {}
+
+  async rescheduleOverdueActiveRuns(
+    businessId: string,
+    provider: string,
+    overdueBefore: Date,
+    resumeAt: Date,
+  ): Promise<number> {
+    const result = await this.prisma.sequenceRun.updateMany({
+      where: {
+        status: SEQUENCE_RUN_STATUSES.ACTIVE,
+        nextSendAt: { lt: overdueBefore },
+        invoice: { businessId, provider },
+      },
+      data: { nextSendAt: resumeAt },
+    });
+    return result.count;
+  }
+
   /**
    * Stops every active|paused sequence_run for an invoice. Two queries inside
    * the caller's transaction:

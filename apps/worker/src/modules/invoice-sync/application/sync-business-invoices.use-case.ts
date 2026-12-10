@@ -11,12 +11,15 @@ import {
   type InvoiceSyncProviderMap,
   RateLimitError,
 } from "../domain/invoice-sync.provider";
+import { nextBusinessHour } from "@nudge/shared";
 import {
   CUSTOMER_REPOSITORY,
   INVOICE_REPOSITORY,
+  SEQUENCE_RUN_REPOSITORY,
   SYNC_CONNECTION_READER,
   type CustomerRepository,
   type InvoiceRepository,
+  type SequenceRunRepository,
   type SyncConnectionReader,
 } from "../domain/repositories";
 import { RefreshTokenUseCase } from "../../token-refresh/application/refresh-token.use-case";
@@ -43,6 +46,8 @@ export class SyncBusinessInvoicesUseCase {
     @Inject(CUSTOMER_REPOSITORY)
     private readonly customers: CustomerRepository,
     private readonly refreshTokens: RefreshTokenUseCase,
+    @Inject(SEQUENCE_RUN_REPOSITORY)
+    private readonly runs: SequenceRunRepository,
   ) {}
 
   async execute(
@@ -79,6 +84,7 @@ export class SyncBusinessInvoicesUseCase {
     const cursor = opts.full ? new Date(0) : this.resolveCursor(connection, now);
     let offset = 0;
     let lastSeenUpdatedAt = cursor;
+    let earliestFailedUpdatedAt: Date | null = null;
     const touchedCustomerExtIds = new Set<string>();
     let rateLimitBudgetUsedMs = 0;
 
@@ -183,10 +189,16 @@ export class SyncBusinessInvoicesUseCase {
                 transitionKind: transition.kind,
                 error: err instanceof Error ? err.message : String(err),
               });
-              // Intentionally do NOT advance lastSeenUpdatedAt for the failing row
-              // so the next sync re-pulls it. The bad row's `lastUpdatedAt` is older-or-equal
-              // to the cursor we'll set, so any subsequent successful row of the same
-              // updatedAt timestamp will still be re-pulled and tried again.
+              // Remember the earliest failed row: the cursor is capped just
+              // below it in `finally`, so the next sync re-pulls and retries it
+              // (provider queries are strictly `> cursor`). Without the cap a
+              // later successful row would move the cursor past it for good.
+              if (
+                earliestFailedUpdatedAt === null ||
+                ci.lastUpdatedAt < earliestFailedUpdatedAt
+              ) {
+                earliestFailedUpdatedAt = ci.lastUpdatedAt;
+              }
             }
           }
         }
@@ -210,8 +222,16 @@ export class SyncBusinessInvoicesUseCase {
       // aren't reprocessed next tick. Customer total_outstanding is now
       // maintained atomically per invoice in `applyChange`; the periodic
       // reconciliation tick (days-recalc) catches any drift.
-      if (connection.id && lastSeenUpdatedAt > cursor) {
-        await this.reader.updateSyncCursor(connection.id, lastSeenUpdatedAt);
+      const failedFloor =
+        earliestFailedUpdatedAt === null
+          ? null
+          : new Date(earliestFailedUpdatedAt.getTime() - 1);
+      const nextCursor =
+        failedFloor !== null && failedFloor < lastSeenUpdatedAt
+          ? failedFloor
+          : lastSeenUpdatedAt;
+      if (connection.id && nextCursor > cursor) {
+        await this.reader.updateSyncCursor(connection.id, nextCursor);
       }
     }
 
@@ -224,6 +244,52 @@ export class SyncBusinessInvoicesUseCase {
       cursorAdvancedTo: lastSeenUpdatedAt.toISOString(),
       customersTouched: touchedCustomerExtIds.size,
     });
+
+    if (connection.id) {
+      await this.resumeHeldFollowUps(connection.id, businessId, provider.name, now);
+    }
+  }
+
+  /**
+   * Only reached when the sync finished without throwing (LR-07). On the
+   * first sync since (re)connect, paid/voided invoices have already been
+   * stopped above, so any run still active and overdue was held during the
+   * outage: move it to the next business hour, THEN mark the connection
+   * synced. That order matters: marking synced is what releases the hold, so
+   * if the reschedule fails the hold stays and the next sync retries it
+   * (the reschedule is idempotent).
+   */
+  private async resumeHeldFollowUps(
+    connectionId: string,
+    businessId: string,
+    provider: string,
+    now: Date,
+  ): Promise<void> {
+    const { syncedSinceConnect, businessTimezone } = await this.reader.findSyncState(
+      businessId,
+      connectionId,
+    );
+
+    if (!syncedSinceConnect) {
+      const resumeAt = nextBusinessHour(now, businessTimezone);
+      const rescheduledRuns = await this.runs.rescheduleOverdueActiveRuns(
+        businessId,
+        provider,
+        now,
+        resumeAt,
+      );
+      this.logger.log({
+        msg: "First sync since connect — held follow-ups resume at next business hour",
+        event: "invoice_sync_first_after_connect",
+        businessId,
+        connectionId,
+        provider,
+        rescheduledRuns,
+        resumeAt: resumeAt.toISOString(),
+      });
+    }
+
+    await this.reader.markSynced(businessId, connectionId, now);
   }
 
   // --- helpers ---

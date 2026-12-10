@@ -81,6 +81,27 @@ export class PrismaSyncConnectionReader implements SyncConnectionReader {
     return row ? this.toDomain(row) : null;
   }
 
+  async findSyncState(
+    businessId: string,
+    id: string,
+  ): Promise<{ syncedSinceConnect: boolean; businessTimezone: string }> {
+    const row = await this.prisma.connection.findFirstOrThrow({
+      where: { id, businessId },
+      select: { lastSyncedAt: true, business: { select: { timezone: true } } },
+    });
+    return {
+      syncedSinceConnect: row.lastSyncedAt !== null,
+      businessTimezone: row.business.timezone,
+    };
+  }
+
+  async markSynced(businessId: string, id: string, syncedAt: Date): Promise<void> {
+    await this.prisma.connection.updateMany({
+      where: { id, businessId },
+      data: { lastSyncedAt: syncedAt },
+    });
+  }
+
   async updateSyncCursor(id: string, cursor: Date): Promise<void> {
     await this.prisma.connection.update({
       where: { id },

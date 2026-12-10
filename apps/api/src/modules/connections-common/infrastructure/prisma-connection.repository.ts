@@ -81,6 +81,9 @@ export class PrismaConnectionRepository implements ConnectionRepository {
         scopes: connection.scopes,
         status: connection.status,
         errorMessage: null,
+        // A reconnect must not send follow-ups until a fresh sync has caught
+        // up on invoices paid while disconnected (LR-07).
+        lastSyncedAt: null,
       },
     });
     return this.toDomain(row);
