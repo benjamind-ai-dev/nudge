@@ -15,6 +15,7 @@ import {
   CannotDefaultEmptySequenceError,
   CannotDefaultPausedSequenceError,
   DefaultSequenceCannotBeDeletedError,
+  SequenceInUseError,
   SequenceNotFoundError,
   SequenceStepNotFoundError,
 } from "../domain/sequence.errors";
@@ -314,12 +315,19 @@ export class PrismaSequenceRepository implements SequenceRepository {
     // isDefault: false in the where clause so a default can never be deleted, even if it became
     // the default after the use case's check.
     const { count } = await this.prisma.sequence.deleteMany({ where: { id, businessId, isDefault: false } });
-    if (count === 0) {
-      // Re-read to tell "gone meanwhile" from "is the default".
-      const row = await this.prisma.sequence.findFirst({ where: { id, businessId }, select: { isDefault: true } });
-      if (!row) throw new SequenceNotFoundError(id);
-      if (row.isDefault) throw new DefaultSequenceCannotBeDeletedError(id);
-    }
+    if (count > 0) return;
+
+    // Nothing deleted: re-read to tell "gone meanwhile" from "is the default" from "stopped being
+    // the default mid-delete" (set-default moved it away between our check and the delete).
+    const row = await this.prisma.sequence.findFirst({ where: { id, businessId }, select: { isDefault: true } });
+    if (!row) throw new SequenceNotFoundError(id);
+    if (row.isDefault) throw new DefaultSequenceCannotBeDeletedError(id);
+
+    // Retry once; never return normally without having deleted the row.
+    const retry = await this.prisma.sequence.deleteMany({
+      where: { id, businessId, isDefault: false },
+    });
+    if (retry.count === 0) throw new SequenceInUseError(id);
   }
 
   async setDefault(id: string, businessId: string): Promise<SequenceSummary> {

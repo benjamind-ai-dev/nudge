@@ -6,6 +6,7 @@ import {
   CannotDefaultEmptySequenceError,
   CannotDefaultPausedSequenceError,
   DefaultSequenceCannotBeDeletedError,
+  SequenceInUseError,
   SequenceNotFoundError,
 } from "../domain/sequence.errors";
 import { PrismaSequenceRepository } from "./prisma-sequence.repository";
@@ -251,5 +252,32 @@ describe("PrismaSequenceRepository default follow-up (integration)", () => {
     const all = await prisma.sequence.findMany({ where: { businessId } });
     expect(all.length).toBeGreaterThan(1);
     expect(all.filter((s) => s.isDefault)).toHaveLength(1);
+  });
+});
+
+describe("PrismaSequenceRepository.delete when the default moves mid-delete (stubbed client)", () => {
+  const mkRepo = (deleteCounts: number[]) => {
+    const deleteMany = jest.fn();
+    for (const count of deleteCounts) deleteMany.mockResolvedValueOnce({ count });
+    const findFirst = jest
+      .fn()
+      .mockResolvedValueOnce({ id: "seq-1" }) // existence check
+      .mockResolvedValueOnce({ isDefault: false }); // re-read after a 0-row delete
+    const stub = { sequence: { findFirst, deleteMany } } as unknown as PrismaClient;
+    return { repo: new PrismaSequenceRepository(stub), deleteMany };
+  };
+
+  it("retries once when the row is no longer the default and then deletes it", async () => {
+    const { repo, deleteMany } = mkRepo([0, 1]);
+
+    await expect(repo.delete("seq-1", "biz-1")).resolves.toBeUndefined();
+    expect(deleteMany).toHaveBeenCalledTimes(2);
+  });
+
+  it("throws SequenceInUseError instead of returning normally when the retry also deletes nothing", async () => {
+    const { repo, deleteMany } = mkRepo([0, 0]);
+
+    await expect(repo.delete("seq-1", "biz-1")).rejects.toBeInstanceOf(SequenceInUseError);
+    expect(deleteMany).toHaveBeenCalledTimes(2);
   });
 });
