@@ -568,12 +568,17 @@ export class SendMessageUseCase {
 }
 
 function renderPaymentLinkButton(paymentLinkUrl: string): string {
-  return `<p style="margin:24px 0;text-align:center;">
-    <a href="${escapeHtml(paymentLinkUrl)}"
-       style="background:#111;color:#fff;text-decoration:none;padding:14px 28px;border-radius:6px;display:inline-block;font-weight:600;font-size:16px;">
-      Pay Invoice
-    </a>
-  </p>`;
+  const href = escapeHtml(paymentLinkUrl);
+  // Bulletproof button: the colored <td> carries the fill so Outlook keeps it,
+  // and the link text is white on slate blue so it reads in dark-mode clients.
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:24px auto;">
+    <tr>
+      <td align="center" bgcolor="#3f5f7f" style="background-color:#3f5f7f;border-radius:6px;">
+        <a href="${href}" target="_blank"
+           style="display:inline-block;padding:13px 28px;font-family:'Manrope',-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;font-weight:500;line-height:1;color:#ffffff;text-decoration:none;border-radius:6px;">Pay invoice</a>
+      </td>
+    </tr>
+  </table>`;
 }
 
 function escapeHtml(input: string): string {
