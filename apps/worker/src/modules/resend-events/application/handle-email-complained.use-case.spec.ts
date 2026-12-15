@@ -1,101 +1,121 @@
 import { HandleEmailComplainedUseCase } from "./handle-email-complained.use-case";
-import type { ResendEventsMessageRepository } from "../domain/resend-events-message.repository";
-import type { ResendEventsSequenceRunRepository } from "../domain/resend-events-sequence-run.repository";
-import type { ResendEventsBusinessRepository } from "../domain/resend-events-business.repository";
-import type { EmailService } from "../../message-send/domain/email.service";
+import {
+  mockContext,
+  mockMessage,
+  makeAlertContextRepo,
+  makeBusinessRepo,
+  makeConfig,
+  makeEmailService,
+  makeMessageRepo,
+  makeProblemRepo,
+} from "./owner-alert-test-helpers";
 
-const mockMessage = {
-  id: "msg-uuid",
-  businessId: "biz-uuid",
-  sequenceRunId: "run-uuid",
-  status: "sent",
-  openedAt: null,
-  clickedAt: null,
-};
-
-const mockBusiness = { name: "Acme Corp", ownerEmail: "sandra@example.com" };
-
-function makeMessageRepo(message = mockMessage): jest.Mocked<ResendEventsMessageRepository> {
-  return {
-    findReplyTarget: jest.fn(),
-    findByExternalId: jest.fn().mockResolvedValue(message),
-    updateStatus: jest.fn().mockResolvedValue(undefined),
-    updateOpenedAt: jest.fn(),
-    updateClickedAt: jest.fn(),
-    findLatestSentEmailForRun: jest.fn(),
-    markReplied: jest.fn(),
-  };
+function build(opts: {
+  context?: ReturnType<typeof makeAlertContextRepo>;
+  problemRepo?: ReturnType<typeof makeProblemRepo>;
+  message?: ReturnType<typeof makeMessageRepo>;
+  business?: ReturnType<typeof makeBusinessRepo>;
+} = {}) {
+  const messageRepo = opts.message ?? makeMessageRepo();
+  const problemRepo = opts.problemRepo ?? makeProblemRepo();
+  const emailService = makeEmailService();
+  const useCase = new HandleEmailComplainedUseCase(
+    messageRepo,
+    problemRepo,
+    opts.business ?? makeBusinessRepo(),
+    emailService,
+    opts.context ?? makeAlertContextRepo(),
+    makeConfig(),
+  );
+  return { useCase, messageRepo, problemRepo, emailService };
 }
 
-function makeRunRepo(): jest.Mocked<ResendEventsSequenceRunRepository> {
-  return {
-    stopRun: jest.fn(),
-    pauseRun: jest.fn().mockResolvedValue(undefined),
-  };
-}
-
-function makeBusinessRepo(business = mockBusiness): jest.Mocked<ResendEventsBusinessRepository> {
-  return { findWithOwner: jest.fn().mockResolvedValue(business) };
-}
-
-function makeEmailService(): jest.Mocked<EmailService> {
-  return { send: jest.fn().mockResolvedValue({ externalMessageId: "re_alert" }) };
-}
+const ownerAlertMessage = () => makeMessageRepo({ ...mockMessage, isOwnerAlert: true });
 
 describe("HandleEmailComplainedUseCase", () => {
-  it("marks message as failed, pauses the sequence run, and sends alert", async () => {
-    const messageRepo = makeMessageRepo();
-    const runRepo = makeRunRepo();
-    const businessRepo = makeBusinessRepo();
-    const emailService = makeEmailService();
-
-    const useCase = new HandleEmailComplainedUseCase(messageRepo, runRepo, businessRepo, emailService);
+  it("records the complaint as complained and stops (not pauses) the customer's runs", async () => {
+    const { useCase, problemRepo } = build();
     await useCase.execute({ externalMessageId: "re_abc" });
 
-    expect(messageRepo.updateStatus).toHaveBeenCalledWith("msg-uuid", "biz-uuid", "failed");
-    expect(runRepo.pauseRun).toHaveBeenCalledWith("run-uuid", "biz-uuid", "spam_complaint");
-    expect(emailService.send).toHaveBeenCalledWith(
-      expect.objectContaining({
-        to: "sandra@example.com",
-        subject: expect.stringContaining("Acme Corp"),
-      }),
-    );
+    expect(problemRepo.record).toHaveBeenCalledWith({
+      messageId: "msg-uuid",
+      businessId: "biz-uuid",
+      problem: "complained",
+      customer: { customerId: "cust-uuid", contactEmail: "ap@globex.test" },
+      runId: "run-uuid",
+      runAction: "stop",
+      reason: "spam_complaint",
+    });
+  });
+
+  it("names the customer, invoice and amount, says follow-ups are stopped, and links to the app", async () => {
+    const { useCase, emailService } = build();
+    await useCase.execute({ externalMessageId: "re_abc" });
+
+    const sent = emailService.send.mock.calls[0][0];
+    expect(sent.subject).toContain("Globex Ltd");
+    expect(sent.html).toContain("INV-1042");
+    expect(sent.html).toContain("$1,234.56");
+    expect(sent.html).toContain("Follow-ups for this customer are stopped");
+    expect(sent.html).toContain("This includes any follow-ups you had paused.");
+    expect(sent.html).toContain('href="https://app.example.test/invoices"');
+  });
+
+  it("uses the invoice copy and still alerts when only this run was stopped", async () => {
+    const { useCase, emailService } = build({
+      context: makeAlertContextRepo({ ...mockContext, recipientEmail: null }),
+      problemRepo: makeProblemRepo({ transitioned: true, customerWide: false, runsAffected: 1 }),
+    });
+    await useCase.execute({ externalMessageId: "re_abc" });
+
+    expect(emailService.send.mock.calls[0][0].html).toContain("Follow-ups for this invoice are stopped");
+  });
+
+  it("never claims a stop that did not happen: says follow-ups were already stopped or paused", async () => {
+    const { useCase, emailService } = build({
+      problemRepo: makeProblemRepo({ transitioned: true, customerWide: false, runsAffected: 0 }),
+    });
+    await useCase.execute({ externalMessageId: "re_abc" });
+
+    const html = emailService.send.mock.calls[0][0].html;
+    expect(html).toContain("Follow-ups were already stopped or paused for this invoice.");
+    expect(html).not.toContain("are stopped");
   });
 
   it("skips silently when message is not found", async () => {
-    const messageRepo: jest.Mocked<ResendEventsMessageRepository> = {
-      findReplyTarget: jest.fn(),
-    findByExternalId: jest.fn().mockResolvedValue(null),
-      updateStatus: jest.fn(),
-      updateOpenedAt: jest.fn(),
-      updateClickedAt: jest.fn(),
-      findLatestSentEmailForRun: jest.fn(),
-      markReplied: jest.fn(),
-    };
-    const runRepo = makeRunRepo();
-    const businessRepo = makeBusinessRepo();
-    const emailService = makeEmailService();
-
-    const useCase = new HandleEmailComplainedUseCase(messageRepo, runRepo, businessRepo, emailService);
+    const { useCase, problemRepo, emailService } = build({ message: makeMessageRepo(null) });
     await expect(useCase.execute({ externalMessageId: "re_unknown" })).resolves.not.toThrow();
-
-    expect(messageRepo.updateStatus).not.toHaveBeenCalled();
-    expect(runRepo.pauseRun).not.toHaveBeenCalled();
+    expect(problemRepo.record).not.toHaveBeenCalled();
     expect(emailService.send).not.toHaveBeenCalled();
   });
 
-  it("does not fail the job when alert email send fails", async () => {
-    const messageRepo = makeMessageRepo();
-    const runRepo = makeRunRepo();
-    const businessRepo = makeBusinessRepo();
-    const emailService: jest.Mocked<EmailService> = {
-      send: jest.fn().mockRejectedValue(new Error("Resend API error")),
-    };
+  it("does nothing more on a retried batch (already bounced/complained/failed)", async () => {
+    const { useCase, emailService } = build({
+      problemRepo: makeProblemRepo({ transitioned: false, customerWide: false, runsAffected: 0 }),
+    });
+    await useCase.execute({ externalMessageId: "re_abc" });
+    expect(emailService.send).not.toHaveBeenCalled();
+  });
 
-    const useCase = new HandleEmailComplainedUseCase(messageRepo, runRepo, businessRepo, emailService);
+  it("marks an owner-alert message but touches no runs and sends no alert", async () => {
+    const { useCase, problemRepo, emailService } = build({ message: ownerAlertMessage() });
+    await useCase.execute({ externalMessageId: "re_abc" });
+
+    expect(problemRepo.record).toHaveBeenCalledWith(
+      expect.objectContaining({ customer: null, runId: null }),
+    );
+    expect(emailService.send).not.toHaveBeenCalled();
+  });
+
+  it("does not send an alert when the business has no entitled owner", async () => {
+    const { useCase, emailService } = build({ business: makeBusinessRepo(null) });
+    await useCase.execute({ externalMessageId: "re_abc" });
+    expect(emailService.send).not.toHaveBeenCalled();
+  });
+
+  it("continues when the alert email fails to send", async () => {
+    const { useCase, emailService } = build();
+    emailService.send.mockRejectedValue(new Error("resend down"));
     await expect(useCase.execute({ externalMessageId: "re_abc" })).resolves.not.toThrow();
-
-    expect(messageRepo.updateStatus).toHaveBeenCalled();
-    expect(runRepo.pauseRun).toHaveBeenCalled();
   });
 });

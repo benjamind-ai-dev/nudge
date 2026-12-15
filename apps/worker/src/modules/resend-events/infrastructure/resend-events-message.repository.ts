@@ -9,6 +9,9 @@ import type {
   SentEmailMessage,
 } from "../domain/resend-events-message.repository";
 
+/** Statuses a message never leaves. Shared with the delivery-problem repository. */
+export const TERMINAL_STATUSES: MessageStatus[] = ["bounced", "complained", "failed"];
+
 @Injectable()
 export class PrismaResendEventsMessageRepository
   implements ResendEventsMessageRepository
@@ -27,6 +30,7 @@ export class PrismaResendEventsMessageRepository
         businessId: true,
         sequenceRunId: true,
         status: true,
+        isOwnerAlert: true,
         openedAt: true,
         clickedAt: true,
       },
@@ -40,17 +44,24 @@ export class PrismaResendEventsMessageRepository
     };
   }
 
-  async updateStatus(id: string, businessId: string, status: MessageStatus): Promise<void> {
+  async updateStatus(id: string, businessId: string, status: MessageStatus): Promise<boolean> {
     const result = await this.prisma.message.updateMany({
-      where: { id, businessId },
+      where: { id, businessId, status: { notIn: [...TERMINAL_STATUSES, status] } },
       data: { status },
     });
 
-    if (result.count === 0) {
+    if (result.count > 0) return true;
+
+    const existing = await this.prisma.message.findFirst({
+      where: { id, businessId },
+      select: { id: true },
+    });
+    if (!existing) {
       throw new Error(
         `Message ${id} not found for business ${businessId}`,
       );
     }
+    return false;
   }
 
   async updateOpenedAt(id: string, businessId: string, openedAt: Date): Promise<void> {

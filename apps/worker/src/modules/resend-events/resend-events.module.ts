@@ -19,6 +19,10 @@ import {
 import {
   RESEND_EVENTS_CUSTOMER_REPOSITORY,
 } from "./domain/resend-events-customer.repository";
+import { RESEND_EVENTS_DELIVERY_PROBLEM_REPOSITORY } from "./domain/resend-events-delivery-problem.repository";
+import { PrismaResendEventsDeliveryProblemRepository } from "./infrastructure/resend-events-delivery-problem.repository";
+import { RESEND_EVENTS_ALERT_CONTEXT_REPOSITORY } from "./domain/resend-events-alert-context.repository";
+import { PrismaResendEventsAlertContextRepository } from "./infrastructure/resend-events-alert-context.repository";
 import { PrismaResendEventsMessageRepository } from "./infrastructure/resend-events-message.repository";
 import { PrismaResendEventsSequenceRunRepository } from "./infrastructure/resend-events-sequence-run.repository";
 import { PrismaResendEventsBusinessRepository } from "./infrastructure/resend-events-business.repository";
@@ -55,6 +59,14 @@ import { ResendEmailService } from "../message-send/infrastructure/resend-email.
     {
       provide: RESEND_EVENTS_CUSTOMER_REPOSITORY,
       useClass: PrismaResendEventsCustomerRepository,
+    },
+    {
+      provide: RESEND_EVENTS_DELIVERY_PROBLEM_REPOSITORY,
+      useClass: PrismaResendEventsDeliveryProblemRepository,
+    },
+    {
+      provide: RESEND_EVENTS_ALERT_CONTEXT_REPOSITORY,
+      useClass: PrismaResendEventsAlertContextRepository,
     },
     {
       provide: INBOUND_REPLY_REPOSITORY,

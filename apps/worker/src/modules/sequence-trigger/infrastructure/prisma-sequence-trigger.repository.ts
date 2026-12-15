@@ -1,6 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { PrismaClient, entitledBusinessWhere } from "@nudge/database";
-import { SEQUENCE_RUN_STATUSES, STOPPED_REASONS } from "@nudge/shared";
+import { NO_AUTO_RESTART_STOPPED_REASONS, SEQUENCE_RUN_STATUSES } from "@nudge/shared";
 import { PRISMA_CLIENT } from "../../../common/database/database.module";
 import type {
   OverdueInvoiceRow,
@@ -25,9 +25,7 @@ export class PrismaSequenceTriggerRepository implements SequenceTriggerRepositor
           none: {
             OR: [
               { status: { in: [SEQUENCE_RUN_STATUSES.ACTIVE, SEQUENCE_RUN_STATUSES.PAUSED] } },
-              { stoppedReason: STOPPED_REASONS.CLIENT_REPLIED },
-              { stoppedReason: STOPPED_REASONS.MANUALLY_STOPPED },
-              { stoppedReason: STOPPED_REASONS.EMAIL_BOUNCED },
+              { stoppedReason: { in: [...NO_AUTO_RESTART_STOPPED_REASONS] } },
             ],
           },
         },
