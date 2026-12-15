@@ -3,14 +3,12 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="light dark" />
-    <meta name="supported-color-schemes" content="light dark" />
   </head>
   <body style="margin:0;padding:0;background-color:#f8f8f6;font-family:'Manrope',-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;color:#23262b;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="padding:32px 12px;">
       <tr>
         <td align="center">
-          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background-color:#fdfdfc;border:1px solid #e6e5e1;border-radius:7px;">
+          <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background-color:#fdfdfc;border:1px solid #e6e5e1;border-radius:7px;">
             <tr>
               <td style="padding:24px 28px 0 28px;font-family:'JetBrains Mono',ui-monospace,'SF Mono',Menlo,Consolas,monospace;font-size:17px;font-weight:500;color:#23262b;">nudge<span style="color:#4a6a8a;">_</span></td>
             </tr>
@@ -24,13 +22,13 @@
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:28px;border-top:1px solid #e6e5e1;font-size:14px;">
                   <tr>
                     <td style="padding:11px 0;border-bottom:1px solid #e6e5e1;color:#7c818a;">Recovered this week</td>
-                    <td align="right" style="padding:11px 0;border-bottom:1px solid #e6e5e1;font-family:'JetBrains Mono',ui-monospace,'SF Mono',Menlo,Consolas,monospace;font-variant-numeric:tabular-nums;color:#23262b;">${{recoveredThisWeekUsd}} <span style="color:#7c818a;">({{recoveryDeltaPct}})</span></td>
+                    <td align="right" style="padding:11px 0;border-bottom:1px solid #e6e5e1;font-family:'JetBrains Mono',ui-monospace,'SF Mono',Menlo,Consolas,monospace;font-variant-numeric:tabular-nums;color:#23262b;">{{recoveredThisWeek}} <span style="color:#7c818a;">({{recoveryDeltaPct}})</span></td>
                   </tr>
                   <tr>
                     <td style="padding:11px 0;border-bottom:1px solid #e6e5e1;color:#7c818a;">Invoices paid</td>
                     <td align="right" style="padding:11px 0;border-bottom:1px solid #e6e5e1;font-family:'JetBrains Mono',ui-monospace,'SF Mono',Menlo,Consolas,monospace;font-variant-numeric:tabular-nums;color:#23262b;">{{invoicesCollectedCount}}</td>
                   </tr>
-                  {{#if avgDaysToPayThisWeek}}
+                  {{#if hasAvgDaysToPay}}
                   <tr>
                     <td style="padding:11px 0;border-bottom:1px solid #e6e5e1;color:#7c818a;">Average days to pay</td>
                     <td align="right" style="padding:11px 0;border-bottom:1px solid #e6e5e1;font-family:'JetBrains Mono',ui-monospace,'SF Mono',Menlo,Consolas,monospace;font-variant-numeric:tabular-nums;color:#23262b;">{{avgDaysToPayThisWeek}} <span style="color:#7c818a;">(4-wk avg {{avgDaysToPayTrailing4Weeks}})</span></td>
@@ -43,21 +41,25 @@
                 </table>
                 {{#if hasOverdueRows}}
                 <h2 style="font-size:14px;font-weight:500;color:#23262b;margin:0 0 8px 0;">Top overdue invoices</h2>
-                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;font-size:14px;margin-bottom:8px;">
-                  <tr style="text-align:left;">
-                    <td style="padding:8px 0;border-bottom:1px solid #e6e5e1;color:#7c818a;font-size:12px;">Customer</td>
-                    <td align="right" style="padding:8px 0 8px 8px;border-bottom:1px solid #e6e5e1;color:#7c818a;font-size:12px;">Amount</td>
-                    <td align="right" style="padding:8px 0 8px 8px;border-bottom:1px solid #e6e5e1;color:#7c818a;font-size:12px;">Days overdue</td>
-                    <td align="right" style="padding:8px 0 8px 8px;border-bottom:1px solid #e6e5e1;color:#7c818a;font-size:12px;">Step</td>
-                  </tr>
+                <table width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;font-size:14px;margin-bottom:8px;">
+                  <thead>
+                    <tr>
+                      <th scope="col" align="left" style="padding:8px 0;border-bottom:1px solid #e6e5e1;color:#7c818a;font-size:12px;font-weight:400;text-align:left;">Customer</th>
+                      <th scope="col" align="right" style="padding:8px 0 8px 8px;border-bottom:1px solid #e6e5e1;color:#7c818a;font-size:12px;font-weight:400;text-align:right;">Amount</th>
+                      <th scope="col" align="right" style="padding:8px 0 8px 8px;border-bottom:1px solid #e6e5e1;color:#7c818a;font-size:12px;font-weight:400;text-align:right;">Days overdue</th>
+                      <th scope="col" align="right" style="padding:8px 0 8px 8px;border-bottom:1px solid #e6e5e1;color:#7c818a;font-size:12px;font-weight:400;text-align:right;">Step</th>
+                    </tr>
+                  </thead>
+                  <tbody>
                   {{#each top5OverdueInvoices}}
                     <tr>
                       <td style="padding:10px 0;border-bottom:1px solid #e6e5e1;color:#23262b;">{{this.customerName}}</td>
-                      <td align="right" style="padding:10px 0 10px 8px;border-bottom:1px solid #e6e5e1;font-family:'JetBrains Mono',ui-monospace,'SF Mono',Menlo,Consolas,monospace;font-variant-numeric:tabular-nums;color:#a8483d;">${{this.amountUsd}}</td>
+                      <td align="right" style="padding:10px 0 10px 8px;border-bottom:1px solid #e6e5e1;font-family:'JetBrains Mono',ui-monospace,'SF Mono',Menlo,Consolas,monospace;font-variant-numeric:tabular-nums;color:#a8483d;">{{this.amount}}</td>
                       <td align="right" style="padding:10px 0 10px 8px;border-bottom:1px solid #e6e5e1;font-family:'JetBrains Mono',ui-monospace,'SF Mono',Menlo,Consolas,monospace;font-variant-numeric:tabular-nums;color:#23262b;">{{this.daysOverdue}}</td>
                       <td align="right" style="padding:10px 0 10px 8px;border-bottom:1px solid #e6e5e1;font-family:'JetBrains Mono',ui-monospace,'SF Mono',Menlo,Consolas,monospace;font-variant-numeric:tabular-nums;color:#7c818a;">{{#if this.currentSequenceStep}}{{this.currentSequenceStep}}{{else}}—{{/if}}</td>
                     </tr>
                   {{/each}}
+                  </tbody>
                 </table>
                 {{/if}}
                 <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:24px;">

@@ -58,12 +58,14 @@ export function EmailPreview({
           dangerouslySetInnerHTML={{ __html: clean(bodyHtml) }}
         />
         {hasPaymentLink && (
-          <a
-            href={SAMPLE_DATA_PAYMENT_LINK}
-            className="my-[14px] inline-block rounded-[6px] bg-primary px-7 py-[13px] text-[14px] font-medium text-primary-foreground no-underline"
-          >
-            Pay invoice
-          </a>
+          <div className="my-6 text-center">
+            <a
+              href={SAMPLE_DATA_PAYMENT_LINK}
+              className="inline-block rounded-[6px] bg-primary px-7 py-[13px] text-[15px] font-medium leading-none text-primary-foreground no-underline"
+            >
+              Pay invoice
+            </a>
+          </div>
         )}
         {signatureHtml && (
           <div

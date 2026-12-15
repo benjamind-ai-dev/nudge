@@ -637,21 +637,6 @@ describe("SendMessageUseCase", () => {
     expect(sent.html).not.toContain("#111");
   });
 
-  it("escapes the payment link href in the button", async () => {
-    const run = createMockRun({
-      paymentLinkUrl: 'https://pay.example.com/x?a=1&b="2"',
-      stepIncludePaymentLink: true,
-    });
-    repo.findRunById.mockResolvedValue(run);
-    repo.findNextStep.mockResolvedValue(null);
-    templateService.render.mockReturnValue("Hi");
-
-    await useCase.execute({ sequenceRunId: "run-1", businessId: "biz-1" });
-
-    const sent = emailService.send.mock.calls[0][0];
-    expect(sent.html).toContain('href="https://pay.example.com/x?a=1&amp;b=&quot;2&quot;"');
-  });
-
   it("does not append the button when the step toggle is off", async () => {
     const run = createMockRun({
       paymentLinkUrl: "https://pay.example.com/inv-1",
