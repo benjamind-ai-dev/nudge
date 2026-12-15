@@ -62,6 +62,12 @@
           },
           {
             "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/commit-tripwire.mjs",
+            "statusMessage": "Checking the commit keeps its security review...",
+            "timeout": 10
+          },
+          {
+            "type": "command",
             "if": "Bash(git commit *)",
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/pre-commit-checks.sh",
             "statusMessage": "Running lint and typecheck...",

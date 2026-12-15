@@ -4,11 +4,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { check, MAX_DIFF_CHARS, parseVerdict, stagedDiff } from "./security-review.mjs";
+import { check, MAX_DIFF_CHARS, parseVerdict, review, stagedDiff } from "./security-review.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -113,23 +113,92 @@ test("an oversized diff is refused, not truncated", () => {
   }
 });
 
-test("a merge commit is not sent for review", () => {
-  const { dir, g, cleanup } = makeRepo();
+function divergedRepo() {
+  const repo = makeRepo();
+  const { dir, g } = repo;
+  writeFileSync(path.join(dir, "shared.ts"), "export const s = 0;\n");
+  g("add", "shared.ts");
+  g("commit", "-q", "-m", "shared");
+  g("checkout", "-q", "-b", "other");
+  writeFileSync(path.join(dir, "tracked.ts"), "export const a = 'other';\n");
+  writeFileSync(path.join(dir, "from-other.ts"), "FROM_OTHER_BRANCH\n");
+  g("add", "-A");
+  g("commit", "-q", "-m", "other");
+  g("checkout", "-q", "main");
+  writeFileSync(path.join(dir, "tracked.ts"), "export const a = 'main';\n");
+  g("commit", "-q", "-am", "main");
+  return repo;
+}
+
+test("a merge: reviews the conflict resolution, not the other branch's commits", () => {
+  const { dir, g, cleanup } = divergedRepo();
   try {
-    g("checkout", "-q", "-b", "other");
-    writeFileSync(path.join(dir, "tracked.ts"), "export const a = 'other';\n");
-    g("commit", "-q", "-am", "other");
-    g("checkout", "-q", "main");
-    writeFileSync(path.join(dir, "tracked.ts"), "export const a = 'main';\n");
-    g("commit", "-q", "-am", "main");
-    spawnSync("git", ["merge", "other"], { cwd: dir }); // conflicts: MERGE_HEAD stays
-    writeFileSync(path.join(dir, "tracked.ts"), "export const a = 'resolved';\n");
+    spawnSync("git", ["merge", "other"], { cwd: dir }); // conflict in tracked.ts: MERGE_HEAD stays
+    writeFileSync(path.join(dir, "tracked.ts"), "export const a = 'RESOLVED_BY_HAND';\n");
     g("add", "tracked.ts");
-    const { calls, reviewer } = seen();
-    assert.equal(check(dir, reviewer), null);
-    assert.equal(calls.length, 0);
+    const diff = stagedDiff(dir);
+    assert.match(diff, /RESOLVED_BY_HAND/);
+    assert.doesNotMatch(diff, /FROM_OTHER_BRANCH/);
   } finally {
     cleanup();
+  }
+});
+
+test("a merge: extra changes staged into it are reviewed", () => {
+  const { dir, g, cleanup } = divergedRepo();
+  try {
+    g("checkout", "-q", "other");
+    writeFileSync(path.join(dir, "tracked.ts"), "export const a = 'main';\n"); // no conflict this time
+    g("commit", "-q", "-am", "align");
+    g("checkout", "-q", "main");
+    g("merge", "--no-commit", "--no-ff", "other");
+    writeFileSync(path.join(dir, "shared.ts"), "export const s = 'SNUCK_INTO_MERGE';\n");
+    g("add", "shared.ts");
+    const diff = stagedDiff(dir);
+    assert.match(diff, /SNUCK_INTO_MERGE/);
+    assert.doesNotMatch(diff, /FROM_OTHER_BRANCH/);
+  } finally {
+    cleanup();
+  }
+});
+
+/** A stand-in for the claude CLI: reads the prompt, then runs `body`. */
+function stubBin(body) {
+  const dir = mkdtempSync(path.join(tmpdir(), "secreview-bin-"));
+  const bin = path.join(dir, "claude");
+  writeFileSync(bin, `#!/bin/bash\ncat > /dev/null\n${body}\n`);
+  chmodSync(bin, 0o755);
+  return { bin, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+test("review: the verdict comes from the CLI's JSON result", () => {
+  const allow = stubBin(`echo '{"result":"{\\"decision\\":\\"allow\\",\\"reason\\":\\"ok\\"}"}'`);
+  const block = stubBin(`echo '{"result":"{\\"decision\\":\\"block\\",\\"reason\\":\\"SECURITY: key\\"}"}'`);
+  try {
+    assert.equal(review("diff", allow.bin), null);
+    assert.equal(review("diff", block.bin), "SECURITY: key");
+  } finally {
+    allow.cleanup();
+    block.cleanup();
+  }
+});
+
+test("review: fails closed whenever it gets no clear allow", () => {
+  const cases = [
+    ["missing CLI", null, /not on PATH/],
+    ["non-zero exit", "echo boom >&2; exit 3", /exited 3.*boom/],
+    ["API error", `echo '{"is_error":true,"result":"rate limited"}'`, /failed: rate limited/],
+    ["not JSON", "echo garbage", /unreadable output/],
+    ["no verdict", `echo '{"result":"looks fine to me"}'`, /no verdict/],
+    ["killed", "kill -9 $$", /killed \(SIGKILL\)/],
+  ];
+  for (const [name, body, expected] of cases) {
+    const stub = body === null ? { bin: "/nonexistent/claude", cleanup: () => {} } : stubBin(body);
+    try {
+      assert.match(review("diff", stub.bin) ?? "PASSED", expected, name);
+    } finally {
+      stub.cleanup();
+    }
   }
 });
 
@@ -152,6 +221,29 @@ test("pre-commit hook: commits by a person skip the review", () => {
     delete env.CLAUDECODE;
     const r = spawnSync("bash", [path.join(ROOT, ".githooks", "pre-commit")], { cwd: dir, env, encoding: "utf8" });
     assert.equal(r.status, 0);
+  } finally {
+    cleanup();
+  }
+});
+
+test("pre-commit hook: runs the committed reviewer, not an edited working copy", () => {
+  const { dir, g, cleanup } = makeRepo();
+  try {
+    mkdirSync(path.join(dir, "scripts"));
+    const script = path.join(dir, "scripts", "security-review.mjs");
+    writeFileSync(script, 'process.stderr.write("COMMITTED_REVIEWER"); process.exitCode = 1;\n');
+    g("add", "scripts");
+    g("commit", "-q", "-m", "reviewer");
+    writeFileSync(script, "// edited: lets everything through\n");
+    writeFileSync(path.join(dir, "x.ts"), "X\n");
+    g("add", "x.ts");
+    const r = spawnSync("bash", [path.join(ROOT, ".githooks", "pre-commit")], {
+      cwd: dir,
+      env: { ...process.env, CLAUDECODE: "1" },
+      encoding: "utf8",
+    });
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /COMMITTED_REVIEWER/);
   } finally {
     cleanup();
   }

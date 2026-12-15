@@ -12,4 +12,15 @@
 [ "${CLAUDECODE:-}" = "1" ] || exit 0
 
 top="$(git rev-parse --show-toplevel)" || exit 1
-exec node "$top/scripts/security-review.mjs"
+script="scripts/security-review.mjs"
+
+# Run the committed reviewer, so a commit that changes it (or unstaged edits)
+# can't review itself. The commit that first adds it uses the working copy.
+if git cat-file -e "HEAD:$script" 2>/dev/null; then
+  tmp="$(mktemp -d)" || exit 1
+  trap 'rm -f "$tmp/security-review.mjs"; rmdir "$tmp"' EXIT
+  git show "HEAD:$script" > "$tmp/security-review.mjs" || exit 1
+  node "$tmp/security-review.mjs"
+else
+  node "$top/$script"
+fi

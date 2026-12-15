@@ -16,7 +16,7 @@
 // Tests: pnpm test:security-review
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -37,18 +37,38 @@ function git(dir, args) {
   return r.stdout;
 }
 
-/** What the commit records: the staged diff (binary files as a summary line). */
-export function stagedDiff(dir) {
-  return git(dir, ["diff", "--cached", "--no-color", "--no-ext-diff", "--", ".", ...EXCLUDE_PATHSPECS]);
+/**
+ * In a merge, the tree git would produce on its own (conflicted files keep their
+ * conflict markers). Null when there is no merge in progress.
+ */
+function autoMergeTree(dir) {
+  const gitDir = git(dir, ["rev-parse", "--absolute-git-dir"]).trim();
+  const mergeHead = path.join(gitDir, "MERGE_HEAD");
+  if (!existsSync(mergeHead)) return null;
+  const heads = readFileSync(mergeHead, "utf8").trim().split("\n");
+  if (heads.length !== 1) throw new Error("octopus merges are not supported by the security review");
+  // Exit 1 just means conflicts; the tree is still on the first line.
+  const r = spawnSync("git", ["merge-tree", "--write-tree", "HEAD", heads[0]], { cwd: dir, encoding: "utf8" });
+  if (r.error) throw r.error;
+  const tree = r.stdout.split("\n")[0].trim();
+  if ((r.status !== 0 && r.status !== 1) || !/^[0-9a-f]{40,64}$/.test(tree)) {
+    throw new Error(`git merge-tree failed: ${r.stderr.trim().slice(0, 300)}`);
+  }
+  return tree;
 }
 
 /**
- * A merge commit's staged diff is mostly the other branch's already-reviewed
- * work (merging main in is routine here), so it is not sent for review.
+ * What the commit records. Normally the staged diff. In a merge, only what the
+ * index adds on top of git's own merge result (conflict resolutions and extra
+ * changes): both sides' commits were reviewed when they were made.
  */
-export function isMergeCommit(dir) {
-  const gitDir = git(dir, ["rev-parse", "--absolute-git-dir"]).trim();
-  return existsSync(path.join(gitDir, "MERGE_HEAD"));
+export function stagedDiff(dir) {
+  const base = autoMergeTree(dir);
+  return git(dir, [
+    "diff", "--cached", "--no-color", "--no-ext-diff",
+    ...(base ? [base] : []),
+    "--", ".", ...EXCLUDE_PATHSPECS,
+  ]);
 }
 
 const SYSTEM_PROMPT = `You are a security reviewer for a multi-tenant B2B SaaS codebase (NestJS, Prisma, React).
@@ -92,24 +112,28 @@ export function parseVerdict(text) {
   return null;
 }
 
-/** @returns {string|null} why the commit is refused, or null if the review passed */
-function review(diff) {
+/**
+ * @param {string} bin the claude CLI; tests pass a stub
+ * @returns {string|null} why the commit is refused, or null if the review passed
+ */
+export function review(diff, bin = "claude") {
   const scratch = mkdtempSync(path.join(tmpdir(), "nudge-security-review-"));
   const env = { ...process.env };
   delete env.CLAUDECODE; // a standalone session, not a child of this one
   delete env.CLAUDE_PROJECT_DIR;
   try {
-    // From an empty dir, so no project settings, hooks or CLAUDE.md load. The
-    // user's hooks (plugins, Stop hooks), MCP servers, commands and tools are off.
+    // From an empty dir with no setting sources: no project or user settings,
+    // CLAUDE.md, rules or hooks load. MCP servers, commands and tools are off.
     // Not --bare: that ignores the OAuth login.
     const r = spawnSync(
-      "claude",
+      bin,
       [
         "-p",
         "--model", "sonnet",
         "--tools", "",
         "--output-format", "json",
         "--no-session-persistence",
+        "--setting-sources", "",
         "--strict-mcp-config",
         "--disable-slash-commands",
         "--settings", JSON.stringify({ disableAllHooks: true }),
@@ -125,10 +149,12 @@ function review(diff) {
       },
     );
     if (r.error?.code === "ENOENT") return "the security review could not run: the claude CLI is not on PATH.";
-    if (r.error?.code === "ETIMEDOUT" || r.signal) {
+    if (r.error?.code === "ETIMEDOUT") {
       return `the security review timed out after ${REVIEW_TIMEOUT_MS / 1000}s. Try the commit again.`;
     }
+    if (r.error?.code === "ENOBUFS") return "the security review printed more output than expected; check the claude CLI.";
     if (r.error) return `the security review could not run: ${r.error.message}`;
+    if (r.signal) return `the security review was killed (${r.signal}).`;
     if (r.status !== 0) {
       return `the security review could not run (claude -p exited ${r.status}): ${(r.stderr || r.stdout).slice(0, 500)}`;
     }
@@ -154,7 +180,6 @@ function review(diff) {
  * @returns {string|null} why the commit is refused, or null to let it through
  */
 export function check(dir, reviewer = review) {
-  if (isMergeCommit(dir)) return null;
   const diff = stagedDiff(dir);
   if (diff.trim() === "") return null;
   if (diff.length > MAX_DIFF_CHARS) {

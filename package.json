@@ -15,7 +15,7 @@
     "check:tenant-scope": "node scripts/check-tenant-scope.mjs",
     "guardrails:baseline": "node scripts/guardrails-baseline.mjs && node scripts/check-tenant-scope.mjs --update",
     "test:push-guard": "bash .claude/hooks/require-review-before-push.test.sh",
-    "test:security-review": "node --test scripts/security-review.test.mjs",
+    "test:security-review": "node --test scripts/security-review.test.mjs .claude/hooks/commit-tripwire.test.mjs",
     "verify": "turbo run lint typecheck && pnpm check:tenant-scope && turbo run test && pnpm test:push-guard && pnpm test:security-review",
     "prepare": "node scripts/install-git-hooks.mjs",
     "format": "prettier --write \"**/*.{ts,tsx,js,mjs,json,md}\"",
