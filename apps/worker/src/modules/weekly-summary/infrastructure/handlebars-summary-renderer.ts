@@ -31,16 +31,17 @@ export class HandlebarsSummaryRenderer implements SummaryRenderer {
       weekStartsAt: input.weekStartsAt,
       aiParagraph: input.aiParagraph,
       dashboardUrl: input.dashboardUrl,
-      recoveredThisWeekUsd: (m.recoveredThisWeekCents / 100).toFixed(2),
+      recoveredThisWeek: formatWholeDollars(m.recoveredThisWeekCents),
       recoveryDeltaPct,
       invoicesCollectedCount: m.invoicesCollectedCount,
+      hasAvgDaysToPay: m.avgDaysToPayThisWeek !== null,
       avgDaysToPayThisWeek: m.avgDaysToPayThisWeek,
       avgDaysToPayTrailing4Weeks: m.avgDaysToPayTrailing4Weeks,
       activeSequencesCount: m.activeSequencesCount,
       hasOverdueRows: m.top5OverdueInvoices.length > 0,
       top5OverdueInvoices: m.top5OverdueInvoices.map((row) => ({
         customerName: row.customerName,
-        amountUsd: (row.amountCents / 100).toFixed(2),
+        amount: formatWholeDollars(row.amountCents),
         daysOverdue: row.daysOverdue,
         currentSequenceStep: row.currentSequenceStep,
       })),
@@ -50,6 +51,15 @@ export class HandlebarsSummaryRenderer implements SummaryRenderer {
     const text = renderText(input, recoveryDeltaPct);
     return { html, text };
   }
+}
+
+// Summary figures are whole dollars with thousands separators, no cents.
+function formatWholeDollars(cents: number): string {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 0,
+  }).format(cents / 100);
 }
 
 function computeDeltaPct(thisWeek: number, prior: number): string {
@@ -69,17 +79,17 @@ function renderText(
   ];
   if (input.aiParagraph) lines.push(input.aiParagraph, "");
   lines.push(
-    `Recovered this week: $${(m.recoveredThisWeekCents / 100).toFixed(2)} (${deltaPct})`,
-    `Invoices collected: ${m.invoicesCollectedCount}`,
+    `Recovered this week: ${formatWholeDollars(m.recoveredThisWeekCents)} (${deltaPct})`,
+    `Invoices paid: ${m.invoicesCollectedCount}`,
   );
   if (m.avgDaysToPayThisWeek !== null) {
-    lines.push(`Avg days to pay: ${m.avgDaysToPayThisWeek} (4-wk avg ${m.avgDaysToPayTrailing4Weeks})`);
+    lines.push(`Average days to pay: ${m.avgDaysToPayThisWeek} (4-wk avg ${m.avgDaysToPayTrailing4Weeks})`);
   }
-  lines.push(`Active sequences: ${m.activeSequencesCount}`, "");
+  lines.push(`Active follow-ups: ${m.activeSequencesCount}`, "");
   if (m.top5OverdueInvoices.length > 0) {
     lines.push("Top overdue invoices:");
     for (const r of m.top5OverdueInvoices) {
-      lines.push(`  - ${r.customerName}: $${(r.amountCents / 100).toFixed(2)}, ${r.daysOverdue} days overdue`);
+      lines.push(`  - ${r.customerName}: ${formatWholeDollars(r.amountCents)}, ${r.daysOverdue} days overdue`);
     }
     lines.push("");
   }

@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import { FileText, House, Mail, Settings, type LucideIcon } from "lucide-react";
 import { cn } from "../lib/utils";
+import { Avatar, Logo } from "./logo";
 import type { NavIcon, ShellNavItem } from "./app-layout.view-model";
 
 const ICONS: Record<NavIcon, LucideIcon> = {
@@ -15,31 +16,6 @@ interface SidebarProps {
   accountName: string;
   accountEmail: string;
   accountInitials: string;
-}
-
-export function Logo({ className }: { className?: string }) {
-  return (
-    <Link
-      to="/dashboard"
-      aria-label="Nudge home"
-      className={cn("font-mono text-[19px] font-medium text-sidebar-active-foreground", className)}
-    >
-      nudge<span className="text-logo-mark">_</span>
-    </Link>
-  );
-}
-
-export function Avatar({ initials, className }: { initials: string; className?: string }) {
-  return (
-    <span
-      className={cn(
-        "flex size-[30px] flex-none items-center justify-center rounded-full bg-sidebar-active text-xs font-medium text-sidebar-active-foreground",
-        className,
-      )}
-    >
-      {initials}
-    </span>
-  );
 }
 
 /**
@@ -57,7 +33,7 @@ export function Sidebar({ navItems, accountName, accountEmail, accountInitials }
         "shell:sticky shell:top-0 shell:h-screen shell:w-[248px] shell:flex-none shell:flex-col shell:justify-start shell:gap-0.5 shell:border-t-0 shell:border-r shell:px-4 shell:py-[26px]",
       )}
     >
-      <Logo className="hidden px-3 pb-7 shell:block" />
+      <Logo to="/dashboard" className="hidden px-3 pb-7 shell:block" />
 
       <nav aria-label="Main" className="contents">
         {navItems.map(({ to, label, icon, isActive }) => {
