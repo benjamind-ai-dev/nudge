@@ -8,7 +8,7 @@ export const listMessagesQuerySchema = z.object({
   invoiceId: z.string().uuid().optional(),
   sequenceRunId: z.string().uuid().optional(),
   channel: z.enum(["email", "sms"]).optional(),
-  status: z.enum(["queued", "sent", "delivered", "bounced", "failed"]).optional(),
+  status: z.enum(["queued", "sent", "delivered", "bounced", "failed", "complained"]).optional(),
   hasReply: z
     .union([z.boolean(), z.enum(["true", "false"])])
     .transform((v) => (typeof v === "boolean" ? v : v === "true"))

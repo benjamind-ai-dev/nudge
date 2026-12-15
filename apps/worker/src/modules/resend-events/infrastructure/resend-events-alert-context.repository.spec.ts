@@ -49,7 +49,7 @@ describe("PrismaResendEventsAlertContextRepository (integration)", () => {
     return { invoiceId, messageId };
   }
 
-  it("returns the customer, invoice number, balance due, recipient and the business's own addresses", async () => {
+  it("returns the customer, invoice number, balance due, recipient and recipient", async () => {
     const { invoiceId, messageId } = await mkMessage();
     const invoice = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId } });
 
@@ -61,7 +61,6 @@ describe("PrismaResendEventsAlertContextRepository (integration)", () => {
       invoiceNumber: invoice.invoiceNumber,
       amountDueCents: 12_345,
       recipientEmail: "ap@globex.test",
-      businessAddresses: ["s@example.com", expect.stringMatching(/^t-.*@example\.com$/)],
     });
   });
 

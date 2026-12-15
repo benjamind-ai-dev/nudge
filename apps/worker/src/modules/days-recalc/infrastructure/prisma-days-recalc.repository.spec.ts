@@ -50,7 +50,7 @@ describe("PrismaDaysRecalcRepository.findInvoicesWithoutActiveSequenceRun (integ
     expect(await repo.findInvoicesWithoutActiveSequenceRun([a, b])).toEqual([]);
   });
 
-  it.each(["email_bounced", "spam_complaint", "email_failed", "client_replied", "manual_stop"])(
+  it.each(["email_bounced", "spam_complaint", "client_replied", "manual_stop"])(
     "skips invoices that have a run stopped for %s (the trigger will not pick them up)",
     async (reason) => {
       const invoice = await fx.mkInvoice(fx.customerId);
@@ -58,6 +58,12 @@ describe("PrismaDaysRecalcRepository.findInvoicesWithoutActiveSequenceRun (integ
       expect(await repo.findInvoicesWithoutActiveSequenceRun([invoice])).toEqual([]);
     },
   );
+
+  it("skips an invoice whose run was paused after a failed send", async () => {
+    const invoice = await fx.mkInvoice(fx.customerId);
+    await fx.mkRun(invoice, "paused", "email_failed");
+    expect(await repo.findInvoicesWithoutActiveSequenceRun([invoice])).toEqual([]);
+  });
 
   it("still returns invoices whose run stopped because the payment arrived", async () => {
     const invoice = await fx.mkInvoice(fx.customerId);

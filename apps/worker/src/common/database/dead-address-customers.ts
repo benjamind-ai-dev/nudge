@@ -2,13 +2,12 @@ import type { PrismaClient } from "@nudge/database";
 
 /**
  * Of the given invoices, the ones whose customer's CURRENT contact email is a
- * dead address: a hard-stop email to that address bounced, or drew a spam
- * complaint, and nothing newer to it was sent or delivered since. These must
+ * dead address: an email to that address bounced or drew a spam complaint,
+ * and nothing newer to it was sent or delivered since. These must
  * not be (re-)enrolled until the address changes in the accounting system.
  *
  * - `failed` sends never count (Resend also fails sends for quota / rate limits).
- * - Complaints are stored as message status `failed`; they are found through
- *   the run that was stopped with reason `spam_complaint`.
+ * - Owner-alert messages (messages.is_owner_alert, recorded at send time) never count.
  * - Every join carries business_id, so one tenant's bounce never touches another's customer.
  */
 export async function findDeadAddressInvoiceIds(
@@ -26,12 +25,12 @@ export async function findDeadAddressInvoiceIds(
       AND EXISTS (
         SELECT 1
         FROM messages m
-        LEFT JOIN sequence_runs r ON r.id = m.sequence_run_id
         WHERE m.customer_id = c.id
           AND m.business_id = c.business_id
           AND m.channel = 'email'
           AND lower(trim(m.recipient_email)) = lower(trim(c.contact_email))
-          AND (m.status = 'bounced' OR r.stopped_reason = 'spam_complaint')
+          AND m.status IN ('bounced', 'complained')
+          AND m.is_owner_alert = false
           AND NOT EXISTS (
             SELECT 1
             FROM messages n

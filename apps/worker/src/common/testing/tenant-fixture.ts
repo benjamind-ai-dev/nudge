@@ -12,13 +12,12 @@ export interface TenantFixture {
   customerId: string;
   sequenceId: string;
   stepId: string;
-  ownerAlertStepId: string;
   mkCustomer(contactEmail: string | null): Promise<string>;
   mkInvoice(customerId: string, overrides?: { balanceDueCents?: number }): Promise<string>;
   mkRun(
     invoiceId: string,
     status: "active" | "paused" | "stopped" | "completed",
-    stoppedReason?: string,
+    reason?: string,
   ): Promise<string>;
   mkMessage(args: {
     invoiceId: string;
@@ -26,7 +25,7 @@ export interface TenantFixture {
     sequenceRunId: string;
     status: string;
     recipientEmail: string | null;
-    stepId?: string;
+    isOwnerAlert?: boolean;
   }): Promise<string>;
   cleanup(): Promise<void>;
 }
@@ -72,19 +71,6 @@ export async function createTenantFixture(
     },
     select: { id: true },
   });
-  const ownerAlertStep = await prisma.sequenceStep.create({
-    data: {
-      sequenceId: sequence.id,
-      stepOrder: 2,
-      delayDays: 1,
-      channel: "email",
-      subjectTemplate: "Owner",
-      bodyTemplate: "Body",
-      isOwnerAlert: true,
-    },
-    select: { id: true },
-  });
-
   const mkCustomer = async (email: string | null): Promise<string> => {
     const customer = await prisma.customer.create({
       data: {
@@ -109,7 +95,6 @@ export async function createTenantFixture(
     customerId,
     sequenceId: sequence.id,
     stepId: step.id,
-    ownerAlertStepId: ownerAlertStep.id,
     mkCustomer,
     async mkInvoice(forCustomerId, overrides) {
       const balance = overrides?.balanceDueCents ?? 10_000;
@@ -131,14 +116,15 @@ export async function createTenantFixture(
       });
       return invoice.id;
     },
-    async mkRun(invoiceId, status, stoppedReason) {
+    async mkRun(invoiceId, status, reason) {
       const run = await prisma.sequenceRun.create({
         data: {
           invoiceId,
           sequenceId: sequence.id,
           currentStepId: step.id,
           status,
-          stoppedReason: stoppedReason ?? null,
+          stoppedReason: status === "stopped" ? (reason ?? null) : null,
+          pausedReason: status === "paused" ? (reason ?? null) : null,
           startedAt: new Date("2026-01-01T09:00:00Z"),
         },
         select: { id: true },
@@ -149,12 +135,13 @@ export async function createTenantFixture(
       const message = await prisma.message.create({
         data: {
           sequenceRunId: args.sequenceRunId,
-          sequenceStepId: args.stepId ?? step.id,
+          sequenceStepId: step.id,
           invoiceId: args.invoiceId,
           customerId: args.customerId,
           businessId,
           channel: "email",
           recipientEmail: args.recipientEmail,
+          isOwnerAlert: args.isOwnerAlert ?? false,
           subject: "Hi",
           body: "Body",
           status: args.status,

@@ -184,9 +184,9 @@ describe("PrismaSequenceTriggerRepository (integration)", () => {
       expect(rows.find((r) => r.invoiceId === invoice.id)).toBeUndefined();
     });
 
-    it.each(["spam_complaint", "email_failed"])(
-      "excludes invoices whose last run was stopped with reason %s",
-      async (stoppedReason) => {
+    it(
+      "excludes invoices whose last run was stopped with reason spam_complaint",
+      async () => {
         await attachConnection();
         const invoice = await mkOverdueInvoice();
 
@@ -196,7 +196,7 @@ describe("PrismaSequenceTriggerRepository (integration)", () => {
             sequenceId,
             currentStepId: stepId,
             status: "stopped",
-            stoppedReason,
+            stoppedReason: "spam_complaint",
             startedAt: new Date("2026-01-01T09:00:00Z"),
             completedAt: new Date("2026-01-02T09:00:00Z"),
           },
@@ -214,6 +214,7 @@ describe("PrismaSequenceTriggerRepository (integration)", () => {
         recipientEmail: string,
         status: string,
         runStoppedReason?: string,
+        isOwnerAlert = false,
       ) {
         seq += 1;
         const run = await prisma.sequenceRun.create({
@@ -235,6 +236,7 @@ describe("PrismaSequenceTriggerRepository (integration)", () => {
             businessId,
             channel: "email",
             recipientEmail,
+            isOwnerAlert,
             subject: "Hi",
             body: "Body",
             status,
@@ -268,10 +270,10 @@ describe("PrismaSequenceTriggerRepository (integration)", () => {
         expect(page.fetched).toBeGreaterThanOrEqual(page.invoices.length + 1);
       });
 
-      it("excludes it when the address drew a spam complaint (stored as a failed message on a spam_complaint run)", async () => {
+      it("excludes it when the address drew a spam complaint", async () => {
         const invoice = await newOverdueInvoice();
         const older = await mkOverdueInvoice();
-        await mkMessageTo(older.id, "ap@acme.test", "failed", "spam_complaint");
+        await mkMessageTo(older.id, "ap@acme.test", "complained");
 
         expect(await includes(invoice.id)).toBe(false);
       });
@@ -279,7 +281,15 @@ describe("PrismaSequenceTriggerRepository (integration)", () => {
       it("does NOT exclude on a plain failed send", async () => {
         const invoice = await newOverdueInvoice();
         const older = await mkOverdueInvoice();
-        await mkMessageTo(older.id, "ap@acme.test", "failed", "email_failed");
+        await mkMessageTo(older.id, "ap@acme.test", "failed");
+
+        expect(await includes(invoice.id)).toBe(true);
+      });
+
+      it("ignores a bounced owner-alert message even when it went to the customer's address", async () => {
+        const invoice = await newOverdueInvoice();
+        const older = await mkOverdueInvoice();
+        await mkMessageTo(older.id, "ap@acme.test", "bounced", undefined, true);
 
         expect(await includes(invoice.id)).toBe(true);
       });
