@@ -104,6 +104,7 @@ Building is cheap; proving it works is the job. These are enforced by tooling, n
 
 - `packages/eslint-config/guardrails.js` turns the rules in `.claude/rules/` into lint errors: onion layers (`domain/` pure, `application/` never imports `infrastructure/` or Prisma), forbidden libraries, no default exports, no `process.env` outside config, no `console`, no cross-app imports.
 - `scripts/check-tenant-scope.mjs` fails any Prisma read/update/delete on a tenant model whose `where` lacks `businessId`. A legitimately cross-tenant query needs `// tenant-scope: <reason>` on the line above.
+- A git pre-commit hook (`.githooks/pre-commit` → `scripts/security-review.mjs`) has `claude -p` review the staged diff of Claude's commits for secrets, PII, tenant scoping, injection, auth and response leaks. It refuses the commit on a finding, and also when the review can't run, times out or the diff is too big. Fix the finding, or split the commit. In a merge it reviews only what you add on top of git's own merge result. `.claude/hooks/commit-tripwire.mjs` stops it being switched off (`--no-verify`/`-n`, clearing `CLAUDECODE`). Tests: `pnpm test:security-review`.
 - Existing violations are grandfathered in `guardrail-baseline.json` / `tenant-scope-baseline.json`. These lists may only shrink: never add entries by hand. After fixing one, run `pnpm guardrails:baseline` to prune it.
 - `pnpm verify` runs everything CI runs.
 

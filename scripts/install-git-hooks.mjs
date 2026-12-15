@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// Points git at the repo's hooks (.githooks), so `.githooks/pre-push` checks
-// that Claude only pushes reviewed commits. Run by `pnpm install` (prepare).
+// Points git at the repo's hooks (.githooks): `.githooks/pre-push` checks that
+// Claude only pushes reviewed commits, and `.githooks/pre-commit` runs a
+// security review of Claude's commits. Run by `pnpm install` (prepare).
 //
 // - Outside a git checkout (CI/Railway build images) it does nothing.
 // - If a developer already set core.hooksPath to something else, it keeps
@@ -41,7 +42,7 @@ if (current === "" || current === ".githooks") {
   // Already this repo's own .githooks by absolute path: active, leave it.
 } else {
   process.stderr.write(
-    `warning: core.hooksPath is "${current}", so .githooks/pre-push (review-before-push) is not active.\n` +
-      "Chain .githooks/pre-push from your hooks, or run: git config core.hooksPath .githooks\n",
+    `warning: core.hooksPath is "${current}", so .githooks/pre-push (review-before-push) and .githooks/pre-commit (security review) are not active.\n` +
+      "Chain them from your hooks, or run: git config core.hooksPath .githooks\n",
   );
 }
