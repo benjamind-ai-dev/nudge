@@ -33,11 +33,14 @@ export class TriggerSequencesUseCase {
 
     let offset = 0;
     let hasMore = true;
+    let deadAddressSkipped = 0;
 
     while (hasMore) {
-      const invoices = await this.repo.findOverdueInvoicesWithoutRun(BATCH_SIZE, offset);
-      hasMore = invoices.length === BATCH_SIZE;
-      offset += invoices.length;
+      const page = await this.repo.findOverdueInvoicesWithoutRun(BATCH_SIZE, offset);
+      const invoices = page.invoices;
+      hasMore = page.fetched === BATCH_SIZE;
+      offset += page.fetched;
+      deadAddressSkipped += page.deadAddressSkipped;
 
       for (const invoice of invoices) {
         result.invoicesProcessed++;
@@ -67,6 +70,14 @@ export class TriggerSequencesUseCase {
           }
         }
       }
+    }
+
+    if (deadAddressSkipped > 0) {
+      this.logger.log({
+        msg: `${deadAddressSkipped} overdue invoices skipped: the customer's current address bounced or complained.`,
+        event: "dead_address_skipped",
+        count: deadAddressSkipped,
+      });
     }
 
     this.logger.log({
