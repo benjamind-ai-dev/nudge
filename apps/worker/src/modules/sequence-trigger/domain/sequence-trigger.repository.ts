@@ -4,9 +4,11 @@ export interface OverdueInvoiceRow {
   customerId: string;
   customerSequenceId: string | null;
   customerSequenceIsActive: boolean | null;
-  customerTierId: string | null;
+  /** The customer's tier sequence, only when it belongs to the same business. */
   customerTierSequenceId: string | null;
   customerTierSequenceIsActive: boolean | null;
+  businessDefaultSequenceId: string | null;
+  businessDefaultSequenceIsActive: boolean | null;
   dueDate: Date;
   businessId: string;
   businessTimezone: string;
@@ -26,7 +28,6 @@ export interface SequenceFirstStep {
 
 export interface SequenceTriggerRepository {
   findOverdueInvoicesWithoutRun(limit: number, offset: number): Promise<OverdueInvoicePage>;
-  findDefaultTierSequenceId(businessId: string): Promise<string | null>;
   findSequenceFirstStep(sequenceId: string): Promise<SequenceFirstStep | null>;
   createSequenceRun(data: {
     invoiceId: string;

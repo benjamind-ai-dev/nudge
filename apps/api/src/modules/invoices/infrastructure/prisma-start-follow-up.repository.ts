@@ -30,12 +30,21 @@ export class PrismaStartFollowUpRepository implements StartFollowUpRepository {
             relationshipTier: {
               select: {
                 sequenceId: true,
-                sequence: { select: { isActive: true } },
+                sequence: { select: { isActive: true, businessId: true } },
               },
             },
           },
         },
-        business: { select: { timezone: true } },
+        business: {
+          select: {
+            timezone: true,
+            sequences: {
+              where: { isDefault: true },
+              select: { id: true, isActive: true },
+              take: 1,
+            },
+          },
+        },
       },
     });
 
@@ -48,18 +57,18 @@ export class PrismaStartFollowUpRepository implements StartFollowUpRepository {
       customerId: row.customerId,
       customerSequenceId: row.customer.sequenceId,
       customerSequenceIsActive: row.customer.sequence?.isActive ?? null,
-      customerTierSequenceId: row.customer.relationshipTier?.sequenceId ?? null,
+      // Only a tier sequence in the same business counts.
+      customerTierSequenceId:
+        row.customer.relationshipTier?.sequence?.businessId === businessId
+          ? row.customer.relationshipTier.sequenceId
+          : null,
       customerTierSequenceIsActive:
-        row.customer.relationshipTier?.sequence?.isActive ?? null,
+        row.customer.relationshipTier?.sequence?.businessId === businessId
+          ? row.customer.relationshipTier.sequence.isActive
+          : null,
+      businessDefaultSequenceId: row.business.sequences[0]?.id ?? null,
+      businessDefaultSequenceIsActive: row.business.sequences[0]?.isActive ?? null,
     };
-  }
-
-  async findDefaultTierSequenceId(businessId: string): Promise<string | null> {
-    const tier = await this.prisma.relationshipTier.findFirst({
-      where: { businessId, isDefault: true, sequence: { isActive: true } },
-      select: { sequenceId: true },
-    });
-    return tier?.sequenceId ?? null;
   }
 
   async findAnyActiveSequenceId(businessId: string): Promise<string | null> {

@@ -41,7 +41,7 @@ export class NoActiveSequenceError extends DomainError {
   readonly httpStatus = 422;
 
   constructor(public readonly invoiceId: string) {
-    super(`No active follow-up sequence is configured for invoice ${invoiceId}`);
+    super("No follow-up is set for this invoice. Choose a default follow-up or turn one on.");
     this.name = "NoActiveSequenceError";
   }
 }

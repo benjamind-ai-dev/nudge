@@ -1,5 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common";
-import type { Prisma, PrismaClient } from "@nudge/database";
+import { syncDefaultFromDefaultTier, type Prisma, type PrismaClient } from "@nudge/database";
 import { PRISMA_CLIENT } from "../../../common/database/database.module";
 import type {
   CreateTierData,
@@ -136,6 +136,13 @@ export class PrismaRelationshipTierRepository
         select: ROW_SELECT,
       });
       if (!updated) throw new RelationshipTierNotFoundError(id);
+
+      // Tiers still route until RD-06: when the default tier or its follow-up changes, move the
+      // business's default follow-up with it. A plain rename (or editing another tier's
+      // follow-up) leaves the default alone.
+      if (data.isDefault !== undefined || (data.sequenceId !== undefined && updated.isDefault)) {
+        await syncDefaultFromDefaultTier(tx, businessId);
+      }
       return updated;
     });
 

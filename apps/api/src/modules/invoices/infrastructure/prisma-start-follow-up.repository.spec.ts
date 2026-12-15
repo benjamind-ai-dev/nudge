@@ -166,6 +166,9 @@ describe("PrismaStartFollowUpRepository (integration)", () => {
       // no tier seeded
       expect(ctx!.customerTierSequenceId).toBeNull();
       expect(ctx!.customerTierSequenceIsActive).toBeNull();
+      // no default follow-up seeded
+      expect(ctx!.businessDefaultSequenceId).toBeNull();
+      expect(ctx!.businessDefaultSequenceIsActive).toBeNull();
     });
 
     it("returns null for an invoice that belongs to a different business (tenant scoping)", async () => {
@@ -196,35 +199,45 @@ describe("PrismaStartFollowUpRepository (integration)", () => {
       expect(ctx!.customerSequenceIsActive).toBe(true);
     });
 
-    it("returns tier sequence fields when the customer has a relationship tier with an active sequence", async () => {
+    it("returns the customer's tier sequence only when it belongs to the same business", async () => {
       const tierSeq = await prisma.sequence.create({
-        data: {
-          businessId: seed.businessId,
-          name: "Tier Sequence",
-          isActive: true,
-        },
+        data: { businessId: seed.businessId, name: "Tier Sequence", isActive: false },
       });
       const tier = await prisma.relationshipTier.create({
-        data: {
-          businessId: seed.businessId,
-          name: "Platinum",
-          sortOrder: 1,
-          sequenceId: tierSeq.id,
-        },
+        data: { businessId: seed.businessId, name: "Platinum", sortOrder: 1, sequenceId: tierSeq.id },
       });
-      await prisma.customer.update({
-        where: { id: seed.customerId },
-        data: { relationshipTierId: tier.id },
-      });
+      await prisma.customer.update({ where: { id: seed.customerId }, data: { relationshipTierId: tier.id } });
 
       const ctx = await repo.getFollowUpContext(seed.invoiceId, seed.businessId);
       expect(ctx!.customerTierSequenceId).toBe(tierSeq.id);
-      expect(ctx!.customerTierSequenceIsActive).toBe(true);
+      expect(ctx!.customerTierSequenceIsActive).toBe(false);
+
+      // Point the tier at another business's sequence: ignored.
+      const other = await seedMinimalFixture(prisma);
+      await prisma.relationshipTier.update({ where: { id: tier.id }, data: { sequenceId: other.sequenceId } });
+      const ctx2 = await repo.getFollowUpContext(seed.invoiceId, seed.businessId);
+      expect(ctx2!.customerTierSequenceId).toBeNull();
+      expect(ctx2!.customerTierSequenceIsActive).toBeNull();
+
+      await cleanUp(prisma, other.accountId);
+    });
+
+    it("returns the business default follow-up fields (and ignores non-default sequences)", async () => {
+      await prisma.sequence.create({
+        data: { businessId: seed.businessId, name: "Not default", isActive: true },
+      });
+      const defaultSeq = await prisma.sequence.create({
+        data: { businessId: seed.businessId, name: "Default", isActive: false, isDefault: true },
+      });
+
+      const ctx = await repo.getFollowUpContext(seed.invoiceId, seed.businessId);
+      expect(ctx!.businessDefaultSequenceId).toBe(defaultSeq.id);
+      expect(ctx!.businessDefaultSequenceIsActive).toBe(false);
     });
   });
 
   // -------------------------------------------------------------------------
-  describe("findDefaultTierSequenceId", () => {
+  describe("findAnyActiveSequenceId", () => {
     let seed: SeedResult;
 
     beforeEach(async () => {
@@ -235,53 +248,22 @@ describe("PrismaStartFollowUpRepository (integration)", () => {
       await cleanUp(prisma, seed.accountId);
     });
 
-    it("returns the sequenceId of the default tier when it has an active sequence", async () => {
-      const tierSeq = await prisma.sequence.create({
-        data: {
-          businessId: seed.businessId,
-          name: "Default Tier Sequence",
-          isActive: true,
-        },
+    it("returns the oldest active sequence of the business and ignores paused ones", async () => {
+      await prisma.sequence.update({ where: { id: seed.sequenceId }, data: { isActive: false } });
+      const older = await prisma.sequence.create({
+        data: { businessId: seed.businessId, name: "Older active", isActive: true, createdAt: new Date("2020-01-01") },
       });
-      await prisma.relationshipTier.create({
-        data: {
-          businessId: seed.businessId,
-          name: "Standard",
-          sortOrder: 1,
-          isDefault: true,
-          sequenceId: tierSeq.id,
-        },
+      await prisma.sequence.create({
+        data: { businessId: seed.businessId, name: "Newer active", isActive: true },
       });
 
-      const result = await repo.findDefaultTierSequenceId(seed.businessId);
-      expect(result).toBe(tierSeq.id);
+      expect(await repo.findAnyActiveSequenceId(seed.businessId)).toBe(older.id);
     });
 
-    it("returns null when the default tier's sequence is inactive", async () => {
-      const inactiveSeq = await prisma.sequence.create({
-        data: {
-          businessId: seed.businessId,
-          name: "Inactive Sequence",
-          isActive: false,
-        },
-      });
-      await prisma.relationshipTier.create({
-        data: {
-          businessId: seed.businessId,
-          name: "Standard",
-          sortOrder: 1,
-          isDefault: true,
-          sequenceId: inactiveSeq.id,
-        },
-      });
+    it("returns null when the business has no active sequence", async () => {
+      await prisma.sequence.update({ where: { id: seed.sequenceId }, data: { isActive: false } });
 
-      const result = await repo.findDefaultTierSequenceId(seed.businessId);
-      expect(result).toBeNull();
-    });
-
-    it("returns null when no default tier exists", async () => {
-      const result = await repo.findDefaultTierSequenceId(seed.businessId);
-      expect(result).toBeNull();
+      expect(await repo.findAnyActiveSequenceId(seed.businessId)).toBeNull();
     });
   });
 

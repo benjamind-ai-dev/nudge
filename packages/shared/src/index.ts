@@ -41,3 +41,4 @@ export {
   type BillingPlan,
   type PlanLimits,
 } from "./constants/plan-limits";
+export { resolveFollowUpSequenceId, type FollowUpCandidate } from "./utils/resolve-follow-up";

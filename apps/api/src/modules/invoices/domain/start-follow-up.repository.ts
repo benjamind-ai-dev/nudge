@@ -5,8 +5,11 @@ export interface FollowUpContext {
   customerId: string;
   customerSequenceId: string | null;
   customerSequenceIsActive: boolean | null;
+  /** The customer's tier sequence, only when it belongs to the same business. */
   customerTierSequenceId: string | null;
   customerTierSequenceIsActive: boolean | null;
+  businessDefaultSequenceId: string | null;
+  businessDefaultSequenceIsActive: boolean | null;
 }
 
 export interface SequenceFirstStep {
@@ -30,8 +33,10 @@ export interface CreateSequenceRunData {
 
 export interface StartFollowUpRepository {
   getFollowUpContext(invoiceId: string, businessId: string): Promise<FollowUpContext | null>;
-  findDefaultTierSequenceId(businessId: string): Promise<string | null>;
-  /** Last-resort fallback: the oldest active sequence for the business, or null if none. */
+  /**
+   * Manual-start fallback only: the oldest active sequence for the business, or null.
+   * Remove once RD-06 lets owners pick the default follow-up in the UI.
+   */
   findAnyActiveSequenceId(businessId: string): Promise<string | null>;
   findSequenceFirstStep(sequenceId: string): Promise<SequenceFirstStep | null>;
   createSequenceRun(

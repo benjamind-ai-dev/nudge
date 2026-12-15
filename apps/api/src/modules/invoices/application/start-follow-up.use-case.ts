@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { firstSendAt } from "@nudge/shared";
+import { firstSendAt, resolveFollowUpSequenceId } from "@nudge/shared";
 import {
   START_FOLLOW_UP_REPOSITORY,
   type StartFollowUpRepository,
@@ -77,13 +77,15 @@ export class StartFollowUpUseCase {
     return { runId: null, created: false, status: "already_running" };
   }
 
-  // Manual "start follow-up" always falls back to a usable sequence — the user
-  // asked for one, so we never refuse with "no sequence" unless the business
-  // genuinely has zero active sequences. Order: active customer override →
-  // active customer tier sequence → business default tier sequence → ANY active
-  // business sequence. Unlike the worker (which skips an invoice when a tier
-  // sequence is paused), an inactive override/tier here falls THROUGH to the
-  // default rather than throwing.
+  // Shared rule (@nudge/shared): active override -> customer's tier sequence
+  // (paused = none) -> business default (paused/missing = none). Same chain the
+  // worker uses; only the old "default tier" step became the business default.
+  //
+  // Manual start only: when nothing resolves, fall back to the oldest active
+  // sequence of the business, as this endpoint always did, so owners without a
+  // default yet can still start a follow-up. Remove once RD-06 lets owners set
+  // the default in the UI. (The worker stays strict and never falls back.)
+  // 422 only if the business has no active sequence at all.
   private async resolveSequenceId(
     invoiceId: string,
     businessId: string,
@@ -92,23 +94,31 @@ export class StartFollowUpUseCase {
       customerSequenceIsActive: boolean | null;
       customerTierSequenceId: string | null;
       customerTierSequenceIsActive: boolean | null;
+      businessDefaultSequenceId: string | null;
+      businessDefaultSequenceIsActive: boolean | null;
     },
   ): Promise<string> {
-    if (ctx.customerSequenceId !== null && ctx.customerSequenceIsActive === true) {
-      return ctx.customerSequenceId;
-    }
-    if (
-      ctx.customerTierSequenceId !== null &&
-      ctx.customerTierSequenceIsActive === true
-    ) {
-      return ctx.customerTierSequenceId;
-    }
-    const defaultSequenceId = await this.repo.findDefaultTierSequenceId(businessId);
-    if (defaultSequenceId) return defaultSequenceId;
+    const resolved = resolveFollowUpSequenceId(
+      ctx.customerSequenceId !== null
+        ? { id: ctx.customerSequenceId, isActive: ctx.customerSequenceIsActive === true }
+        : null,
+      ctx.customerTierSequenceId !== null
+        ? { id: ctx.customerTierSequenceId, isActive: ctx.customerTierSequenceIsActive === true }
+        : null,
+      ctx.businessDefaultSequenceId !== null
+        ? { id: ctx.businessDefaultSequenceId, isActive: ctx.businessDefaultSequenceIsActive === true }
+        : null,
+    );
+    if (resolved) return resolved;
 
-    const anyActiveSequenceId = await this.repo.findAnyActiveSequenceId(businessId);
-    if (anyActiveSequenceId) return anyActiveSequenceId;
+    // Old order was tier -> default -> any active: a paused tier still lets a manual start use
+    // the business default before the oldest-active fallback.
+    if (ctx.businessDefaultSequenceId !== null && ctx.businessDefaultSequenceIsActive === true) {
+      return ctx.businessDefaultSequenceId;
+    }
 
+    const anyActive = await this.repo.findAnyActiveSequenceId(businessId);
+    if (anyActive) return anyActive;
     throw new NoActiveSequenceError(invoiceId);
   }
 }
