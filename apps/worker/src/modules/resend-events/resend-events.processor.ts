@@ -1,5 +1,5 @@
 import { Processor, WorkerHost } from "@nestjs/bullmq";
-import { Injectable, Logger } from "@nestjs/common";
+import { Inject, Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { Env } from "../../common/config/env.schema";
 import {
@@ -17,6 +17,12 @@ import { HandleEmailComplainedUseCase } from "./application/handle-email-complai
 import { HandleEmailFailedUseCase } from "./application/handle-email-failed.use-case";
 import { HandleEmailReceivedUseCase } from "./application/handle-email-received.use-case";
 
+import {
+  RECEIVED_EMAIL_FETCHER,
+  type ReceivedEmailFetcher,
+} from "./domain/received-email.fetcher";
+import { EMPTY_REPLY_PLACEHOLDER, resolveReplyBody } from "./application/reply-body";
+
 interface ResendEvent {
   type: string;
   created_at: string;
@@ -27,8 +33,6 @@ interface ResendEvent {
     to?: string[] | string;
     cc?: string[] | string;
     bcc?: string[] | string;
-    text?: string;
-    html?: string;
   };
 }
 
@@ -46,6 +50,8 @@ export class ResendEventsProcessor extends WorkerHost {
     private readonly handleFailed: HandleEmailFailedUseCase,
     private readonly handleReceived: HandleEmailReceivedUseCase,
     private readonly config: ConfigService<Env, true>,
+    @Inject(RECEIVED_EMAIL_FETCHER)
+    private readonly receivedEmails: ReceivedEmailFetcher,
   ) {
     super();
   }
@@ -124,13 +130,20 @@ export class ResendEventsProcessor extends WorkerHost {
           break;
         }
         const senderEmail = bareAddress(from);
-        const replyBody = (event.data.text ?? event.data.html ?? "").trim();
-        if (!replyBody) {
-          this.logger.warn({
-            msg: "email.received missing reply body (text and html both empty) — skipping",
-            event: "email_received_no_body",
-          });
+        const receivedEmailId = event.data.email_id;
+        if (!receivedEmailId) {
+          this.logger.warn({ msg: "email.received missing data.email_id — skipping" });
           break;
+        }
+        // The webhook has no body; a fetch failure throws so BullMQ retries.
+        const content = await this.receivedEmails.fetch(receivedEmailId);
+        const replyBody = resolveReplyBody(content);
+        if (replyBody === EMPTY_REPLY_PLACEHOLDER) {
+          this.logger.warn({
+            msg: "Received email has no body text — processing reply with placeholder",
+            event: "email_received_empty_body",
+            emailId: receivedEmailId,
+          });
         }
         // Reply-all can move our tagged address into Cc.
         const recipients = recipientList(event.data.to, event.data.cc, event.data.bcc);

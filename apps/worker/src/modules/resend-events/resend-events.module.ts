@@ -23,6 +23,8 @@ import { PrismaResendEventsMessageRepository } from "./infrastructure/resend-eve
 import { PrismaResendEventsSequenceRunRepository } from "./infrastructure/resend-events-sequence-run.repository";
 import { PrismaResendEventsBusinessRepository } from "./infrastructure/resend-events-business.repository";
 import { PrismaResendEventsCustomerRepository } from "./infrastructure/resend-events-customer.repository";
+import { RECEIVED_EMAIL_FETCHER } from "./domain/received-email.fetcher";
+import { ResendReceivedEmailFetcher } from "./infrastructure/resend-received-email.fetcher";
 import { EMAIL_SERVICE } from "../message-send/domain/email.service";
 import { ResendEmailService } from "../message-send/infrastructure/resend-email.service";
 
@@ -51,6 +53,10 @@ import { ResendEmailService } from "../message-send/infrastructure/resend-email.
     {
       provide: RESEND_EVENTS_CUSTOMER_REPOSITORY,
       useClass: PrismaResendEventsCustomerRepository,
+    },
+    {
+      provide: RECEIVED_EMAIL_FETCHER,
+      useClass: ResendReceivedEmailFetcher,
     },
     {
       provide: EMAIL_SERVICE,
