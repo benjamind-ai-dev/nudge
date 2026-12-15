@@ -37,6 +37,7 @@ function makeDeps(overrides: {
   };
   const runRepo: jest.Mocked<ResendEventsSequenceRunRepository> = {
     stopRun: jest.fn().mockResolvedValue(undefined),
+    stopActiveRunsForCustomer: jest.fn().mockResolvedValue(0),
     pauseRun: jest.fn().mockResolvedValue(undefined),
   };
   const businessRepo: jest.Mocked<ResendEventsBusinessRepository> = {

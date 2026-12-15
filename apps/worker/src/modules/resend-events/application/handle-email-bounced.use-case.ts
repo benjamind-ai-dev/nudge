@@ -1,5 +1,8 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
 import { STOPPED_REASONS } from "@nudge/shared";
+import type { Env } from "../../../common/config/env.schema";
+import { renderOwnerAlertEmail } from "../../../common/email/owner-alert-email";
 import {
   type ResendEventsMessageRepository,
   RESEND_EVENTS_MESSAGE_REPOSITORY,
@@ -12,6 +15,10 @@ import {
   type ResendEventsBusinessRepository,
   RESEND_EVENTS_BUSINESS_REPOSITORY,
 } from "../domain/resend-events-business.repository";
+import {
+  type ResendEventsAlertContextRepository,
+  RESEND_EVENTS_ALERT_CONTEXT_REPOSITORY,
+} from "../domain/resend-events-alert-context.repository";
 import {
   type EmailService,
   EMAIL_SERVICE,
@@ -36,6 +43,9 @@ export class HandleEmailBouncedUseCase {
     private readonly businessRepo: ResendEventsBusinessRepository,
     @Inject(EMAIL_SERVICE)
     private readonly emailService: EmailService,
+    @Inject(RESEND_EVENTS_ALERT_CONTEXT_REPOSITORY)
+    private readonly alertContextRepo: ResendEventsAlertContextRepository,
+    private readonly config: ConfigService<Env, true>,
   ) {}
 
   async execute(input: HandleEmailBouncedInput): Promise<void> {
@@ -51,19 +61,36 @@ export class HandleEmailBouncedUseCase {
 
     await this.messageRepo.updateStatus(message.id, message.businessId, "bounced");
 
-    if (message.sequenceRunId) {
+    const context = await this.alertContextRepo.findForMessage(message.id, message.businessId);
+
+    // A dead address is dead for every invoice of this customer, not just this one.
+    if (context) {
+      await this.runRepo.stopActiveRunsForCustomer(
+        message.businessId,
+        context.customerId,
+        STOPPED_REASONS.EMAIL_BOUNCED,
+      );
+    } else if (message.sequenceRunId) {
       await this.runRepo.stopRun(message.sequenceRunId, message.businessId, STOPPED_REASONS.EMAIL_BOUNCED);
     }
 
     const business = await this.businessRepo.findWithOwner(message.businessId);
 
-    if (business) {
+    if (business && context) {
       try {
         await this.emailService.send({
           from: ALERTS_FROM,
           to: business.ownerEmail,
-          subject: `Action needed: ${business.name}'s email is bouncing`,
-          html: `<p>Emails to <strong>${business.name}</strong> are bouncing. Please update their contact email in your accounting system to resume automated follow-ups.</p>`,
+          subject: `Action needed: email to ${context.customerName} bounced`,
+          html: renderOwnerAlertEmail({
+            paragraphs: [
+              "Your follow-up email bounced, so it never reached your customer. Follow-ups for this customer are stopped.",
+              "Fix their email address in QuickBooks or Xero, then restart follow-ups from Nudge.",
+            ],
+            details: context,
+            linkUrl: `${this.config.get("FRONTEND_URL", { infer: true })}/invoices`,
+            linkLabel: "Open Nudge",
+          }),
         });
       } catch (err) {
         this.logger.error({

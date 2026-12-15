@@ -1,114 +1,135 @@
 import { HandleEmailBouncedUseCase } from "./handle-email-bounced.use-case";
-import type { MessageRecord, ResendEventsMessageRepository } from "../domain/resend-events-message.repository";
-import type { ResendEventsSequenceRunRepository } from "../domain/resend-events-sequence-run.repository";
-import type { ResendEventsBusinessRepository } from "../domain/resend-events-business.repository";
-import type { EmailService } from "../../message-send/domain/email.service";
+import {
+  mockContext,
+  makeAlertContextRepo,
+  makeBusinessRepo,
+  makeConfig,
+  makeEmailService,
+  makeMessageRepo,
+  makeRunRepo,
+} from "./owner-alert-test-helpers";
 
-const mockMessage: MessageRecord = {
-  id: "msg-uuid",
-  businessId: "biz-uuid",
-  sequenceRunId: "run-uuid",
-  status: "sent",
-  openedAt: null,
-  clickedAt: null,
-};
-
-const mockBusiness = { name: "Acme Corp", ownerEmail: "sandra@example.com" };
-
-function makeMessageRepo(message = mockMessage): jest.Mocked<ResendEventsMessageRepository> {
-  return {
-    findReplyTarget: jest.fn(),
-    findByExternalId: jest.fn().mockResolvedValue(message),
-    updateStatus: jest.fn().mockResolvedValue(undefined),
-    updateOpenedAt: jest.fn(),
-    updateClickedAt: jest.fn(),
-    findLatestSentEmailForRun: jest.fn(),
-    markReplied: jest.fn(),
-  };
-}
-
-function makeRunRepo(): jest.Mocked<ResendEventsSequenceRunRepository> {
-  return {
-    stopRun: jest.fn().mockResolvedValue(undefined),
-    pauseRun: jest.fn(),
-  };
-}
-
-function makeBusinessRepo(business = mockBusiness): jest.Mocked<ResendEventsBusinessRepository> {
-  return { findWithOwner: jest.fn().mockResolvedValue(business) };
-}
-
-function makeEmailService(): jest.Mocked<EmailService> {
-  return { send: jest.fn().mockResolvedValue({ externalMessageId: "re_alert" }) };
+function build(overrides: { context?: ReturnType<typeof makeAlertContextRepo> } = {}) {
+  const messageRepo = makeMessageRepo();
+  const runRepo = makeRunRepo();
+  const businessRepo = makeBusinessRepo();
+  const emailService = makeEmailService();
+  const alertContextRepo = overrides.context ?? makeAlertContextRepo();
+  const useCase = new HandleEmailBouncedUseCase(
+    messageRepo,
+    runRepo,
+    businessRepo,
+    emailService,
+    alertContextRepo,
+    makeConfig(),
+  );
+  return { useCase, messageRepo, runRepo, businessRepo, emailService, alertContextRepo };
 }
 
 describe("HandleEmailBouncedUseCase", () => {
-  it("marks message as bounced, stops the sequence run, and sends alert", async () => {
-    const messageRepo = makeMessageRepo();
-    const runRepo = makeRunRepo();
-    const businessRepo = makeBusinessRepo();
-    const emailService = makeEmailService();
-
-    const useCase = new HandleEmailBouncedUseCase(messageRepo, runRepo, businessRepo, emailService);
+  it("marks the message bounced and stops ALL of the customer's runs in that business", async () => {
+    const { useCase, messageRepo, runRepo } = build();
     await useCase.execute({ externalMessageId: "re_abc" });
 
     expect(messageRepo.updateStatus).toHaveBeenCalledWith("msg-uuid", "biz-uuid", "bounced");
-    expect(runRepo.stopRun).toHaveBeenCalledWith("run-uuid", "biz-uuid", "email_bounced");
-    expect(emailService.send).toHaveBeenCalledWith(
-      expect.objectContaining({
-        to: "sandra@example.com",
-        subject: expect.stringContaining("Acme Corp"),
-      }),
+    expect(runRepo.stopActiveRunsForCustomer).toHaveBeenCalledWith(
+      "biz-uuid",
+      "cust-uuid",
+      "email_bounced",
     );
   });
 
-  it("skips silently when message is not found", async () => {
-    const messageRepo: jest.Mocked<ResendEventsMessageRepository> = {
-      findReplyTarget: jest.fn(),
-    findByExternalId: jest.fn().mockResolvedValue(null),
-      updateStatus: jest.fn(),
-      updateOpenedAt: jest.fn(),
-      updateClickedAt: jest.fn(),
-      findLatestSentEmailForRun: jest.fn(),
-      markReplied: jest.fn(),
-    };
-    const runRepo = makeRunRepo();
-    const businessRepo = makeBusinessRepo();
-    const emailService = makeEmailService();
+  it("falls back to stopping just the message's run when no alert context is found", async () => {
+    const { useCase, runRepo, emailService } = build({ context: makeAlertContextRepo(null) });
+    await useCase.execute({ externalMessageId: "re_abc" });
 
-    const useCase = new HandleEmailBouncedUseCase(messageRepo, runRepo, businessRepo, emailService);
-    await expect(useCase.execute({ externalMessageId: "re_unknown" })).resolves.not.toThrow();
-
-    expect(messageRepo.updateStatus).not.toHaveBeenCalled();
-    expect(runRepo.stopRun).not.toHaveBeenCalled();
+    expect(runRepo.stopActiveRunsForCustomer).not.toHaveBeenCalled();
+    expect(runRepo.stopRun).toHaveBeenCalledWith("run-uuid", "biz-uuid", "email_bounced");
     expect(emailService.send).not.toHaveBeenCalled();
   });
 
-  it("does not stop the run when sequenceRunId is null", async () => {
-    const messageRepo = makeMessageRepo({ ...mockMessage, sequenceRunId: null });
-    const runRepo = makeRunRepo();
-    const businessRepo = makeBusinessRepo();
-    const emailService = makeEmailService();
-
-    const useCase = new HandleEmailBouncedUseCase(messageRepo, runRepo, businessRepo, emailService);
+  it("names the customer, invoice, whole-dollar amount and bounced address, and links to the app", async () => {
+    const { useCase, emailService } = build();
     await useCase.execute({ externalMessageId: "re_abc" });
 
-    expect(messageRepo.updateStatus).toHaveBeenCalledWith("msg-uuid", "biz-uuid", "bounced");
-    expect(runRepo.stopRun).not.toHaveBeenCalled();
+    const sent = emailService.send.mock.calls[0][0];
+    expect(sent.to).toBe("sandra@example.com");
+    expect(sent.subject).toContain("Globex Ltd");
+    expect(sent.subject).not.toContain("Acme Corp");
+    expect(sent.html).toContain("Globex Ltd");
+    expect(sent.html).toContain("INV-1042");
+    expect(sent.html).toContain("$1,235");
+    expect(sent.html).not.toContain("1,234.56");
+    expect(sent.html).toContain("ap@globex.test");
+    expect(sent.html).toContain('href="https://app.example.test/invoices"');
   });
 
-  it("does not fail the job when alert email send fails", async () => {
-    const messageRepo = makeMessageRepo();
+  it("says follow-ups are stopped and to restart from Nudge, not that they will resume", async () => {
+    const { useCase, emailService } = build();
+    await useCase.execute({ externalMessageId: "re_abc" });
+
+    const html = emailService.send.mock.calls[0][0].html;
+    expect(html).toContain("are stopped");
+    expect(html).toContain("QuickBooks or Xero");
+    expect(html).toContain("restart follow-ups from Nudge");
+    expect(html).not.toMatch(/resume automated follow-ups/i);
+  });
+
+  it("escapes customer-controlled values in the alert HTML", async () => {
+    const { useCase, emailService } = build({
+      context: makeAlertContextRepo({
+        ...mockContext,
+        customerName: '<script>alert("x")</script> & Co',
+        invoiceNumber: "<b>1</b>",
+        recipientEmail: '"><img src=x>@evil.test',
+      }),
+    });
+    await useCase.execute({ externalMessageId: "re_abc" });
+
+    const html = emailService.send.mock.calls[0][0].html;
+    expect(html).not.toContain("<script>");
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("<b>1</b>");
+    expect(html).toContain("&lt;script&gt;");
+    expect(html).toContain("&amp; Co");
+  });
+
+  it("skips silently when message is not found", async () => {
+    const messageRepo = makeMessageRepo(null);
     const runRepo = makeRunRepo();
-    const businessRepo = makeBusinessRepo();
-    const emailService: jest.Mocked<EmailService> = {
-      send: jest.fn().mockRejectedValue(new Error("Resend API error")),
-    };
+    const emailService = makeEmailService();
+    const useCase = new HandleEmailBouncedUseCase(
+      messageRepo,
+      runRepo,
+      makeBusinessRepo(),
+      emailService,
+      makeAlertContextRepo(),
+      makeConfig(),
+    );
 
-    const useCase = new HandleEmailBouncedUseCase(messageRepo, runRepo, businessRepo, emailService);
+    await expect(useCase.execute({ externalMessageId: "re_unknown" })).resolves.not.toThrow();
+    expect(runRepo.stopActiveRunsForCustomer).not.toHaveBeenCalled();
+    expect(emailService.send).not.toHaveBeenCalled();
+  });
+
+  it("does not send an alert when the business has no entitled owner", async () => {
+    const messageRepo = makeMessageRepo();
+    const emailService = makeEmailService();
+    const useCase = new HandleEmailBouncedUseCase(
+      messageRepo,
+      makeRunRepo(),
+      makeBusinessRepo(null),
+      emailService,
+      makeAlertContextRepo(),
+      makeConfig(),
+    );
+    await useCase.execute({ externalMessageId: "re_abc" });
+    expect(emailService.send).not.toHaveBeenCalled();
+  });
+
+  it("continues when the alert email fails to send", async () => {
+    const { useCase, emailService } = build();
+    emailService.send.mockRejectedValue(new Error("resend down"));
     await expect(useCase.execute({ externalMessageId: "re_abc" })).resolves.not.toThrow();
-
-    expect(messageRepo.updateStatus).toHaveBeenCalled();
-    expect(runRepo.stopRun).toHaveBeenCalled();
   });
 });

@@ -1,5 +1,9 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { PrismaClient, entitledBusinessWhere } from "@nudge/database";
+import {
+  NO_AUTO_RESTART_STOPPED_REASONS,
+  SEQUENCE_RUN_STATUSES,
+} from "@nudge/shared";
 import { PRISMA_CLIENT } from "../../../common/database/database.module";
 import type {
   DaysRecalcRepository,
@@ -55,7 +59,12 @@ export class PrismaDaysRecalcRepository implements DaysRecalcRepository {
         id: { in: invoiceIds },
         business: entitledBusinessWhere(),
         sequenceRuns: {
-          none: { status: { in: ["active", "paused"] } },
+          none: {
+            OR: [
+              { status: { in: [SEQUENCE_RUN_STATUSES.ACTIVE, SEQUENCE_RUN_STATUSES.PAUSED] } },
+              { stoppedReason: { in: [...NO_AUTO_RESTART_STOPPED_REASONS] } },
+            ],
+          },
         },
       },
       select: { id: true, invoiceNumber: true },

@@ -1,5 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
 import type { PrismaClient } from "@nudge/database";
+import { SEQUENCE_RUN_STATUSES } from "@nudge/shared";
 import { PRISMA_CLIENT } from "../../../common/database/database.module";
 import type { ResendEventsSequenceRunRepository } from "../domain/resend-events-sequence-run.repository";
 
@@ -16,8 +17,25 @@ export class PrismaResendEventsSequenceRunRepository
     // so filtering by id alone is safe. Prisma updateMany doesn't support relation filters in UPDATE.
     await this.prisma.sequenceRun.update({
       where: { id: runId },
-      data: { status: "stopped", stoppedReason: reason },
+      data: { status: "stopped", stoppedReason: reason, completedAt: new Date() },
     });
+  }
+
+  async stopActiveRunsForCustomer(
+    businessId: string,
+    customerId: string,
+    reason: string,
+  ): Promise<number> {
+    const result = await this.prisma.sequenceRun.updateMany({
+      where: {
+        status: {
+          in: [SEQUENCE_RUN_STATUSES.ACTIVE, SEQUENCE_RUN_STATUSES.PAUSED],
+        },
+        invoice: { businessId, customerId },
+      },
+      data: { status: "stopped", stoppedReason: reason, completedAt: new Date() },
+    });
+    return result.count;
   }
 
   async pauseRun(runId: string, _businessId: string, reason: string): Promise<void> {

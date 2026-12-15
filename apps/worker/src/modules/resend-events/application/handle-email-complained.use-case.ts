@@ -1,5 +1,8 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { PAUSED_REASONS } from "@nudge/shared";
+import { ConfigService } from "@nestjs/config";
+import { STOPPED_REASONS } from "@nudge/shared";
+import type { Env } from "../../../common/config/env.schema";
+import { renderOwnerAlertEmail } from "../../../common/email/owner-alert-email";
 import {
   type ResendEventsMessageRepository,
   RESEND_EVENTS_MESSAGE_REPOSITORY,
@@ -12,6 +15,10 @@ import {
   type ResendEventsBusinessRepository,
   RESEND_EVENTS_BUSINESS_REPOSITORY,
 } from "../domain/resend-events-business.repository";
+import {
+  type ResendEventsAlertContextRepository,
+  RESEND_EVENTS_ALERT_CONTEXT_REPOSITORY,
+} from "../domain/resend-events-alert-context.repository";
 import {
   type EmailService,
   EMAIL_SERVICE,
@@ -36,6 +43,9 @@ export class HandleEmailComplainedUseCase {
     private readonly businessRepo: ResendEventsBusinessRepository,
     @Inject(EMAIL_SERVICE)
     private readonly emailService: EmailService,
+    @Inject(RESEND_EVENTS_ALERT_CONTEXT_REPOSITORY)
+    private readonly alertContextRepo: ResendEventsAlertContextRepository,
+    private readonly config: ConfigService<Env, true>,
   ) {}
 
   async execute(input: HandleEmailComplainedInput): Promise<void> {
@@ -51,19 +61,36 @@ export class HandleEmailComplainedUseCase {
 
     await this.messageRepo.updateStatus(message.id, message.businessId, "failed");
 
-    if (message.sequenceRunId) {
-      await this.runRepo.pauseRun(message.sequenceRunId, message.businessId, PAUSED_REASONS.SPAM_COMPLAINT);
+    const context = await this.alertContextRepo.findForMessage(message.id, message.businessId);
+
+    // Stopped, not paused: a complaint needs a human and must not count as "being followed up".
+    if (context) {
+      await this.runRepo.stopActiveRunsForCustomer(
+        message.businessId,
+        context.customerId,
+        STOPPED_REASONS.SPAM_COMPLAINT,
+      );
+    } else if (message.sequenceRunId) {
+      await this.runRepo.stopRun(message.sequenceRunId, message.businessId, STOPPED_REASONS.SPAM_COMPLAINT);
     }
 
     const business = await this.businessRepo.findWithOwner(message.businessId);
 
-    if (business) {
+    if (business && context) {
       try {
         await this.emailService.send({
           from: ALERTS_FROM,
           to: business.ownerEmail,
-          subject: `Action needed: ${business.name} marked your email as spam`,
-          html: `<p>A contact at <strong>${business.name}</strong> marked your follow-up email as spam. Their sequence has been paused automatically. You may want to reach out to them through a different channel.</p>`,
+          subject: `Action needed: ${context.customerName} marked your email as spam`,
+          html: renderOwnerAlertEmail({
+            paragraphs: [
+              "Your customer marked a follow-up email as spam. Follow-ups for this customer are stopped and will not restart on their own.",
+              "You may want to reach out through a different channel, such as a phone call.",
+            ],
+            details: context,
+            linkUrl: `${this.config.get("FRONTEND_URL", { infer: true })}/invoices`,
+            linkLabel: "Open Nudge",
+          }),
         });
       } catch (err) {
         this.logger.error({

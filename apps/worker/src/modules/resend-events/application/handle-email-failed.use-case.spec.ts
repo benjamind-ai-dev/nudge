@@ -1,44 +1,54 @@
 import { HandleEmailFailedUseCase } from "./handle-email-failed.use-case";
-import type { ResendEventsMessageRepository } from "../domain/resend-events-message.repository";
+import {
+  makeAlertContextRepo,
+  makeBusinessRepo,
+  makeConfig,
+  makeEmailService,
+  makeMessageRepo,
+} from "./owner-alert-test-helpers";
 
-const mockMessage = {
-  id: "msg-uuid",
-  businessId: "biz-uuid",
-  sequenceRunId: "run-uuid",
-  status: "sent" as const,
-  openedAt: null,
-  clickedAt: null,
-};
-
-function makeRepo(
-  message: typeof mockMessage | null = mockMessage,
-): jest.Mocked<ResendEventsMessageRepository> {
-  return {
-    findReplyTarget: jest.fn(),
-    findByExternalId: jest.fn().mockResolvedValue(message),
-    updateStatus: jest.fn().mockResolvedValue(undefined),
-    updateOpenedAt: jest.fn(),
-    updateClickedAt: jest.fn(),
-    findLatestSentEmailForRun: jest.fn(),
-    markReplied: jest.fn(),
-  };
+function build(message = makeMessageRepo()) {
+  const emailService = makeEmailService();
+  const useCase = new HandleEmailFailedUseCase(
+    message,
+    makeBusinessRepo(),
+    emailService,
+    makeAlertContextRepo(),
+    makeConfig(),
+  );
+  return { useCase, message, emailService };
 }
 
 describe("HandleEmailFailedUseCase", () => {
   it("updates message status to failed", async () => {
-    const repo = makeRepo();
-    const useCase = new HandleEmailFailedUseCase(repo);
-
+    const { useCase, message } = build();
     await useCase.execute({ externalMessageId: "re_abc" });
-
-    expect(repo.updateStatus).toHaveBeenCalledWith("msg-uuid", "biz-uuid", "failed");
+    expect(message.updateStatus).toHaveBeenCalledWith("msg-uuid", "biz-uuid", "failed");
   });
 
-  it("skips silently when message is not found", async () => {
-    const repo = makeRepo(null);
-    const useCase = new HandleEmailFailedUseCase(repo);
+  it("alerts the owner, naming the customer, invoice and amount, with a link to the app", async () => {
+    const { useCase, emailService } = build();
+    await useCase.execute({ externalMessageId: "re_abc" });
 
+    expect(emailService.send).toHaveBeenCalledTimes(1);
+    const sent = emailService.send.mock.calls[0][0];
+    expect(sent.to).toBe("sandra@example.com");
+    expect(sent.subject).toContain("Globex Ltd");
+    expect(sent.html).toContain("INV-1042");
+    expect(sent.html).toContain("$1,235");
+    expect(sent.html).toContain('href="https://app.example.test/invoices"');
+  });
+
+  it("skips silently, without alerting, when message is not found", async () => {
+    const { useCase, message, emailService } = build(makeMessageRepo(null));
     await expect(useCase.execute({ externalMessageId: "re_unknown" })).resolves.not.toThrow();
-    expect(repo.updateStatus).not.toHaveBeenCalled();
+    expect(message.updateStatus).not.toHaveBeenCalled();
+    expect(emailService.send).not.toHaveBeenCalled();
+  });
+
+  it("still succeeds when the alert email fails to send", async () => {
+    const { useCase, emailService } = build();
+    emailService.send.mockRejectedValue(new Error("resend down"));
+    await expect(useCase.execute({ externalMessageId: "re_abc" })).resolves.not.toThrow();
   });
 });

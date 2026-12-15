@@ -19,6 +19,8 @@ import {
 import {
   RESEND_EVENTS_CUSTOMER_REPOSITORY,
 } from "./domain/resend-events-customer.repository";
+import { RESEND_EVENTS_ALERT_CONTEXT_REPOSITORY } from "./domain/resend-events-alert-context.repository";
+import { PrismaResendEventsAlertContextRepository } from "./infrastructure/resend-events-alert-context.repository";
 import { AI_DRAFT_PRODUCER } from "./domain/ai-draft.producer";
 import { PrismaResendEventsMessageRepository } from "./infrastructure/resend-events-message.repository";
 import { PrismaResendEventsSequenceRunRepository } from "./infrastructure/resend-events-sequence-run.repository";
@@ -53,6 +55,10 @@ import { ResendEmailService } from "../message-send/infrastructure/resend-email.
     {
       provide: RESEND_EVENTS_CUSTOMER_REPOSITORY,
       useClass: PrismaResendEventsCustomerRepository,
+    },
+    {
+      provide: RESEND_EVENTS_ALERT_CONTEXT_REPOSITORY,
+      useClass: PrismaResendEventsAlertContextRepository,
     },
     {
       provide: AI_DRAFT_PRODUCER,
