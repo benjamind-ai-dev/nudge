@@ -100,6 +100,18 @@ describe("PrismaSequenceTriggerRepository (integration)", () => {
     stepId = step.id;
   });
 
+  /** Every page of the repo's result, kept to this test's business so other data in the DB cannot change it. */
+  async function listAll() {
+    const rows = [];
+    for (let offset = 0; ; ) {
+      const page = await repo.findOverdueInvoicesWithoutRun(100, offset);
+      rows.push(...page.invoices.filter((r) => r.businessId === businessId));
+      offset += page.fetched;
+      if (page.fetched < 100) break;
+    }
+    return rows;
+  }
+
   afterEach(async () => {
     await prisma.sequenceRun.deleteMany({ where: { sequenceId } });
     await prisma.connection.deleteMany({ where: { businessId } });
@@ -160,7 +172,7 @@ describe("PrismaSequenceTriggerRepository (integration)", () => {
         },
       });
 
-      const { invoices: rows } = await repo.findOverdueInvoicesWithoutRun(100, 0);
+      const rows = await listAll();
       expect(rows.find((r) => r.invoiceId === invoice.id)).toBeUndefined();
     });
 
@@ -180,7 +192,7 @@ describe("PrismaSequenceTriggerRepository (integration)", () => {
         },
       });
 
-      const { invoices: rows } = await repo.findOverdueInvoicesWithoutRun(100, 0);
+      const rows = await listAll();
       expect(rows.find((r) => r.invoiceId === invoice.id)).toBeUndefined();
     });
 
@@ -202,7 +214,7 @@ describe("PrismaSequenceTriggerRepository (integration)", () => {
           },
         });
 
-        const { invoices: rows } = await repo.findOverdueInvoicesWithoutRun(100, 0);
+        const rows = await listAll();
         expect(rows.find((r) => r.invoiceId === invoice.id)).toBeUndefined();
       },
     );
@@ -215,6 +227,7 @@ describe("PrismaSequenceTriggerRepository (integration)", () => {
         status: string,
         runStoppedReason?: string,
         isOwnerAlert = false,
+        updatedMinute?: number,
       ) {
         seq += 1;
         const run = await prisma.sequenceRun.create({
@@ -241,6 +254,7 @@ describe("PrismaSequenceTriggerRepository (integration)", () => {
             body: "Body",
             status,
             createdAt: new Date(Date.UTC(2026, 0, 1, 9, seq)),
+            updatedAt: new Date(Date.UTC(2026, 0, 1, 9, updatedMinute ?? seq)),
           },
         });
       }
@@ -255,8 +269,7 @@ describe("PrismaSequenceTriggerRepository (integration)", () => {
       }
 
       const includes = async (invoiceId: string) => {
-        const { invoices } = await repo.findOverdueInvoicesWithoutRun(100, 0);
-        return invoices.some((r) => r.invoiceId === invoiceId);
+        return (await listAll()).some((r) => r.invoiceId === invoiceId);
       };
 
       it("excludes a new overdue invoice when the customer's current address has a bounced message", async () => {
@@ -266,8 +279,7 @@ describe("PrismaSequenceTriggerRepository (integration)", () => {
 
         expect(await includes(invoice.id)).toBe(false);
         const page = await repo.findOverdueInvoicesWithoutRun(100, 0);
-        expect(page.deadAddressSkipped).toBeGreaterThanOrEqual(1);
-        expect(page.fetched).toBeGreaterThanOrEqual(page.invoices.length + 1);
+        expect(page.fetched).toBeGreaterThanOrEqual(page.invoices.length + page.deadAddressSkipped);
       });
 
       it("excludes it when the address drew a spam complaint", async () => {
@@ -315,6 +327,24 @@ describe("PrismaSequenceTriggerRepository (integration)", () => {
         expect(await includes(invoice.id)).toBe(true);
       });
 
+      it("a message sent before the problem was recorded does not clear it (compares against updated_at)", async () => {
+        const invoice = await newOverdueInvoice();
+        const older = await mkOverdueInvoice();
+        await mkMessageTo(older.id, "ap@acme.test", "bounced", undefined, false, 50);
+        await mkMessageTo(older.id, "ap@acme.test", "delivered");
+
+        expect(await includes(invoice.id)).toBe(false);
+      });
+
+      it("a newer owner-alert send does not clear a dead address", async () => {
+        const invoice = await newOverdueInvoice();
+        const older = await mkOverdueInvoice();
+        await mkMessageTo(older.id, "ap@acme.test", "bounced");
+        await mkMessageTo(older.id, "ap@acme.test", "delivered", undefined, true);
+
+        expect(await includes(invoice.id)).toBe(false);
+      });
+
       it("does not let another business's bounce on the same address exclude this one", async () => {
         const invoice = await newOverdueInvoice();
         const other = await createTenantFixture(prisma, "ap@acme.test");
@@ -352,7 +382,7 @@ describe("PrismaSequenceTriggerRepository (integration)", () => {
         },
       });
 
-      const { invoices: rows } = await repo.findOverdueInvoicesWithoutRun(100, 0);
+      const rows = await listAll();
       expect(rows.find((r) => r.invoiceId === invoice.id)).toBeDefined();
     });
   });

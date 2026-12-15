@@ -75,7 +75,7 @@ describe("PrismaResendEventsDeliveryProblemRepository (integration)", () => {
 
       const outcome = await repo.record(bounce(message, run));
 
-      expect(outcome).toEqual({ transitioned: true, customerWide: true });
+      expect(outcome).toEqual({ transitioned: true, customerWide: true, runsAffected: 2 });
       expect((await messageOf(message)).status).toBe("bounced");
       for (const id of [run, paused]) {
         const after = await runOf(id);
@@ -123,6 +123,21 @@ describe("PrismaResendEventsDeliveryProblemRepository (integration)", () => {
       expect(outcome.customerWide).toBe(true);
     });
 
+    it("still stops the message's own run when its invoice moved to another customer", async () => {
+      const { run, message } = await setup();
+      const sibling = await fx.mkRun(await fx.mkInvoice(fx.customerId), "active");
+      const moved = await fx.mkCustomer("other@globex.test");
+      const movedInvoice = await fx.mkInvoice(moved);
+      await prisma.sequenceRun.update({ where: { id: run }, data: { invoiceId: movedInvoice } });
+
+      const outcome = await repo.record(bounce(message, run));
+
+      expect(outcome.customerWide).toBe(true);
+      expect(outcome.runsAffected).toBe(2);
+      expect((await runOf(run)).status).toBe("stopped");
+      expect((await runOf(sibling)).status).toBe("stopped");
+    });
+
     it("falls back to stopping just the message's run when the customer's address has changed", async () => {
       const { run, message } = await setup();
       const otherRun = await fx.mkRun(await fx.mkInvoice(fx.customerId), "active");
@@ -133,7 +148,7 @@ describe("PrismaResendEventsDeliveryProblemRepository (integration)", () => {
 
       const outcome = await repo.record(bounce(message, run));
 
-      expect(outcome).toEqual({ transitioned: true, customerWide: false });
+      expect(outcome).toEqual({ transitioned: true, customerWide: false, runsAffected: 1 });
       expect((await runOf(run)).status).toBe("stopped");
       expect((await runOf(otherRun)).status).toBe("active");
     });
@@ -163,7 +178,7 @@ describe("PrismaResendEventsDeliveryProblemRepository (integration)", () => {
 
       const outcome = await repo.record(bounce(message, run));
 
-      expect(outcome).toEqual({ transitioned: false, customerWide: false });
+      expect(outcome).toEqual({ transitioned: false, customerWide: false, runsAffected: 0 });
       expect((await runOf(newRun)).status).toBe("active");
     });
 

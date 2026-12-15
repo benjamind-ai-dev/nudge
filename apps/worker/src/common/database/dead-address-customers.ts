@@ -3,7 +3,8 @@ import type { PrismaClient } from "@nudge/database";
 /**
  * Of the given invoices, the ones whose customer's CURRENT contact email is a
  * dead address: an email to that address bounced or drew a spam complaint,
- * and nothing newer to it was sent or delivered since. These must
+ * and nothing newer to it was sent or delivered since the problem was recorded
+ * (messages.updated_at moves when the status changes). These must
  * not be (re-)enrolled until the address changes in the accounting system.
  *
  * - `failed` sends never count (Resend also fails sends for quota / rate limits).
@@ -38,7 +39,8 @@ export async function findDeadAddressInvoiceIds(
               AND n.business_id = m.business_id
               AND n.channel = 'email'
               AND lower(trim(n.recipient_email)) = lower(trim(m.recipient_email))
-              AND n.created_at > m.created_at
+              AND n.created_at > m.updated_at
+              AND n.is_owner_alert = false
               AND n.status IN ('sent', 'delivered')
           )
       )
