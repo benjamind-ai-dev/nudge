@@ -1,6 +1,11 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { PrismaClient, entitledBusinessWhere } from "@nudge/database";
+import {
+  NO_AUTO_RESTART_STOPPED_REASONS,
+  SEQUENCE_RUN_STATUSES,
+} from "@nudge/shared";
 import { PRISMA_CLIENT } from "../../../common/database/database.module";
+import { findDeadAddressInvoiceIds } from "../../../common/database/dead-address-customers";
 import type {
   DaysRecalcRepository,
   RecalcOutcome,
@@ -55,15 +60,28 @@ export class PrismaDaysRecalcRepository implements DaysRecalcRepository {
         id: { in: invoiceIds },
         business: entitledBusinessWhere(),
         sequenceRuns: {
-          none: { status: { in: ["active", "paused"] } },
+          none: {
+            OR: [
+              { status: { in: [SEQUENCE_RUN_STATUSES.ACTIVE, SEQUENCE_RUN_STATUSES.PAUSED] } },
+              { stoppedReason: { in: [...NO_AUTO_RESTART_STOPPED_REASONS] } },
+            ],
+          },
         },
       },
       select: { id: true, invoiceNumber: true },
     });
 
-    return rows.map((row) => ({
-      invoiceId: row.id,
-      invoiceNumber: row.invoiceNumber,
-    }));
+    // Same rule as the sequence trigger: a dead current address is not picked up.
+    const dead = await findDeadAddressInvoiceIds(
+      this.prisma,
+      rows.map((row) => row.id),
+    );
+
+    return rows
+      .filter((row) => !dead.has(row.id))
+      .map((row) => ({
+        invoiceId: row.id,
+        invoiceNumber: row.invoiceNumber,
+      }));
   }
 }

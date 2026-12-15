@@ -21,10 +21,16 @@ const mkInvoice = (over: Partial<OverdueInvoiceRow> = {}): OverdueInvoiceRow => 
   ...over,
 });
 
+const page = (invoices: OverdueInvoiceRow[], deadAddressSkipped = 0) => ({
+  invoices,
+  fetched: invoices.length + deadAddressSkipped,
+  deadAddressSkipped,
+});
+
 const createMockRepo = (
   overrides: Partial<SequenceTriggerRepository> = {},
 ): SequenceTriggerRepository => ({
-  findOverdueInvoicesWithoutRun: jest.fn().mockResolvedValue([]),
+  findOverdueInvoicesWithoutRun: jest.fn().mockResolvedValue(page([])),
   findDefaultTierSequenceId: jest.fn().mockResolvedValue(null),
   findSequenceFirstStep: jest.fn().mockResolvedValue({ firstStepId: "step-1", firstStepDelayDays: 0 }),
   createSequenceRun: jest.fn().mockResolvedValue({ created: true, runId: "run-1" }),
@@ -45,7 +51,7 @@ describe("TriggerSequencesUseCase", () => {
     const invoice = mkInvoice({ customerSequenceId: "direct-seq", customerSequenceIsActive: true, customerTierSequenceId: "tier-seq" });
 
     const repo = createMockRepo({
-      findOverdueInvoicesWithoutRun: jest.fn().mockResolvedValue([invoice]),
+      findOverdueInvoicesWithoutRun: jest.fn().mockResolvedValue(page([invoice])),
     });
 
     const useCase = new TriggerSequencesUseCase(repo);
@@ -59,7 +65,7 @@ describe("TriggerSequencesUseCase", () => {
     const invoice = mkInvoice({ customerSequenceId: null, customerTierSequenceId: "tier-seq" });
 
     const repo = createMockRepo({
-      findOverdueInvoicesWithoutRun: jest.fn().mockResolvedValue([invoice]),
+      findOverdueInvoicesWithoutRun: jest.fn().mockResolvedValue(page([invoice])),
     });
 
     const useCase = new TriggerSequencesUseCase(repo);
@@ -73,7 +79,7 @@ describe("TriggerSequencesUseCase", () => {
     const invoice = mkInvoice({ customerSequenceId: null, customerTierSequenceId: null });
 
     const repo = createMockRepo({
-      findOverdueInvoicesWithoutRun: jest.fn().mockResolvedValue([invoice]),
+      findOverdueInvoicesWithoutRun: jest.fn().mockResolvedValue(page([invoice])),
       findDefaultTierSequenceId: jest.fn().mockResolvedValue("default-seq"),
     });
 
@@ -88,7 +94,7 @@ describe("TriggerSequencesUseCase", () => {
     const invoice = mkInvoice({ customerSequenceId: null, customerTierSequenceId: null });
 
     const repo = createMockRepo({
-      findOverdueInvoicesWithoutRun: jest.fn().mockResolvedValue([invoice]),
+      findOverdueInvoicesWithoutRun: jest.fn().mockResolvedValue(page([invoice])),
       findDefaultTierSequenceId: jest.fn().mockResolvedValue(null),
     });
 
@@ -104,7 +110,7 @@ describe("TriggerSequencesUseCase", () => {
     const invoice = mkInvoice({ customerTierSequenceId: "seq-1" });
 
     const repo = createMockRepo({
-      findOverdueInvoicesWithoutRun: jest.fn().mockResolvedValue([invoice]),
+      findOverdueInvoicesWithoutRun: jest.fn().mockResolvedValue(page([invoice])),
       findSequenceFirstStep: jest.fn().mockResolvedValue(null),
     });
 
@@ -120,7 +126,7 @@ describe("TriggerSequencesUseCase", () => {
     const invoice = mkInvoice({ customerTierSequenceId: "seq-1" });
 
     const repo = createMockRepo({
-      findOverdueInvoicesWithoutRun: jest.fn().mockResolvedValue([invoice]),
+      findOverdueInvoicesWithoutRun: jest.fn().mockResolvedValue(page([invoice])),
       findSequenceFirstStep: jest.fn().mockResolvedValue({ firstStepId: "step-1", firstStepDelayDays: 0 }),
       createSequenceRun: jest.fn().mockResolvedValue({ created: true, runId: "run-1" }),
     });
@@ -148,8 +154,8 @@ describe("TriggerSequencesUseCase", () => {
     const repo = createMockRepo({
       findOverdueInvoicesWithoutRun: jest
         .fn()
-        .mockResolvedValueOnce(batch1)
-        .mockResolvedValueOnce(batch2),
+        .mockResolvedValueOnce(page(batch1))
+        .mockResolvedValueOnce(page(batch2)),
     });
 
     const useCase = new TriggerSequencesUseCase(repo);
@@ -157,6 +163,30 @@ describe("TriggerSequencesUseCase", () => {
 
     expect(result.invoicesProcessed).toBe(101);
     expect(repo.findOverdueInvoicesWithoutRun).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps paging on the rows read, not the rows kept, and logs dead-address skips once", async () => {
+    // A full page of 100 rows read, of which 3 were dead-address skips.
+    const kept = Array.from({ length: 97 }, (_, i) => mkInvoice({ invoiceId: `inv-${i}` }));
+    const repo = createMockRepo({
+      findOverdueInvoicesWithoutRun: jest
+        .fn()
+        .mockResolvedValueOnce(page(kept, 3))
+        .mockResolvedValueOnce(page([], 0)),
+    });
+    const useCase = new TriggerSequencesUseCase(repo);
+    const logSpy = jest.spyOn(
+      (useCase as unknown as { logger: { log: jest.Mock } }).logger,
+      "log",
+    );
+
+    const result = await useCase.execute();
+
+    expect(repo.findOverdueInvoicesWithoutRun).toHaveBeenNthCalledWith(2, 100, 100);
+    expect(result.invoicesProcessed).toBe(97);
+    expect(logSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ event: "dead_address_skipped", count: 3 }),
+    );
   });
 
   it("falls through to tier sequence when customer-override sequence is inactive", async () => {
@@ -168,7 +198,7 @@ describe("TriggerSequencesUseCase", () => {
     });
 
     const repo = createMockRepo({
-      findOverdueInvoicesWithoutRun: jest.fn().mockResolvedValue([invoice]),
+      findOverdueInvoicesWithoutRun: jest.fn().mockResolvedValue(page([invoice])),
     });
 
     const useCase = new TriggerSequencesUseCase(repo);
@@ -187,7 +217,7 @@ describe("TriggerSequencesUseCase", () => {
 
     const findDefaultTierSequenceId = jest.fn().mockResolvedValue("default-seq");
     const repo = createMockRepo({
-      findOverdueInvoicesWithoutRun: jest.fn().mockResolvedValue([invoice]),
+      findOverdueInvoicesWithoutRun: jest.fn().mockResolvedValue(page([invoice])),
       findDefaultTierSequenceId,
     });
 
@@ -211,7 +241,7 @@ describe("TriggerSequencesUseCase", () => {
 
     const findDefaultTierSequenceId = jest.fn().mockResolvedValue("default-seq");
     const repo = createMockRepo({
-      findOverdueInvoicesWithoutRun: jest.fn().mockResolvedValue([invoice]),
+      findOverdueInvoicesWithoutRun: jest.fn().mockResolvedValue(page([invoice])),
       findDefaultTierSequenceId,
     });
 

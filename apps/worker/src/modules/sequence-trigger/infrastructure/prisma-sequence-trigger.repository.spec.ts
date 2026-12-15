@@ -2,6 +2,7 @@ import { Test } from "@nestjs/testing";
 import { PrismaClient } from "@nudge/database";
 import { randomUUID } from "crypto";
 import { PRISMA_CLIENT } from "../../../common/database/database.module";
+import { createTenantFixture } from "../../../common/testing/tenant-fixture";
 import { PrismaSequenceTriggerRepository } from "./prisma-sequence-trigger.repository";
 
 describe("PrismaSequenceTriggerRepository (integration)", () => {
@@ -159,7 +160,7 @@ describe("PrismaSequenceTriggerRepository (integration)", () => {
         },
       });
 
-      const rows = await repo.findOverdueInvoicesWithoutRun(100, 0);
+      const { invoices: rows } = await repo.findOverdueInvoicesWithoutRun(100, 0);
       expect(rows.find((r) => r.invoiceId === invoice.id)).toBeUndefined();
     });
 
@@ -179,8 +180,150 @@ describe("PrismaSequenceTriggerRepository (integration)", () => {
         },
       });
 
-      const rows = await repo.findOverdueInvoicesWithoutRun(100, 0);
+      const { invoices: rows } = await repo.findOverdueInvoicesWithoutRun(100, 0);
       expect(rows.find((r) => r.invoiceId === invoice.id)).toBeUndefined();
+    });
+
+    it.each(["spam_complaint", "email_failed"])(
+      "excludes invoices whose last run was stopped with reason %s",
+      async (stoppedReason) => {
+        await attachConnection();
+        const invoice = await mkOverdueInvoice();
+
+        await prisma.sequenceRun.create({
+          data: {
+            invoiceId: invoice.id,
+            sequenceId,
+            currentStepId: stepId,
+            status: "stopped",
+            stoppedReason,
+            startedAt: new Date("2026-01-01T09:00:00Z"),
+            completedAt: new Date("2026-01-02T09:00:00Z"),
+          },
+        });
+
+        const { invoices: rows } = await repo.findOverdueInvoicesWithoutRun(100, 0);
+        expect(rows.find((r) => r.invoiceId === invoice.id)).toBeUndefined();
+      },
+    );
+
+    describe("dead customer address", () => {
+      let seq = 0;
+      async function mkMessageTo(
+        invoiceId: string,
+        recipientEmail: string,
+        status: string,
+        runStoppedReason?: string,
+      ) {
+        seq += 1;
+        const run = await prisma.sequenceRun.create({
+          data: {
+            invoiceId,
+            sequenceId,
+            currentStepId: stepId,
+            status: runStoppedReason ? "stopped" : "completed",
+            stoppedReason: runStoppedReason ?? null,
+            startedAt: new Date("2026-01-01T09:00:00Z"),
+          },
+        });
+        await prisma.message.create({
+          data: {
+            sequenceRunId: run.id,
+            sequenceStepId: stepId,
+            invoiceId,
+            customerId,
+            businessId,
+            channel: "email",
+            recipientEmail,
+            subject: "Hi",
+            body: "Body",
+            status,
+            createdAt: new Date(Date.UTC(2026, 0, 1, 9, seq)),
+          },
+        });
+      }
+
+      async function newOverdueInvoice() {
+        await attachConnection();
+        await prisma.customer.update({
+          where: { id: customerId },
+          data: { contactEmail: "ap@acme.test" },
+        });
+        return mkOverdueInvoice();
+      }
+
+      const includes = async (invoiceId: string) => {
+        const { invoices } = await repo.findOverdueInvoicesWithoutRun(100, 0);
+        return invoices.some((r) => r.invoiceId === invoiceId);
+      };
+
+      it("excludes a new overdue invoice when the customer's current address has a bounced message", async () => {
+        const invoice = await newOverdueInvoice();
+        const older = await mkOverdueInvoice();
+        await mkMessageTo(older.id, " AP@acme.test ", "bounced");
+
+        expect(await includes(invoice.id)).toBe(false);
+        const page = await repo.findOverdueInvoicesWithoutRun(100, 0);
+        expect(page.deadAddressSkipped).toBeGreaterThanOrEqual(1);
+        expect(page.fetched).toBeGreaterThanOrEqual(page.invoices.length + 1);
+      });
+
+      it("excludes it when the address drew a spam complaint (stored as a failed message on a spam_complaint run)", async () => {
+        const invoice = await newOverdueInvoice();
+        const older = await mkOverdueInvoice();
+        await mkMessageTo(older.id, "ap@acme.test", "failed", "spam_complaint");
+
+        expect(await includes(invoice.id)).toBe(false);
+      });
+
+      it("does NOT exclude on a plain failed send", async () => {
+        const invoice = await newOverdueInvoice();
+        const older = await mkOverdueInvoice();
+        await mkMessageTo(older.id, "ap@acme.test", "failed", "email_failed");
+
+        expect(await includes(invoice.id)).toBe(true);
+      });
+
+      it("includes the invoice again once the customer's address has been changed", async () => {
+        const invoice = await newOverdueInvoice();
+        const older = await mkOverdueInvoice();
+        await mkMessageTo(older.id, "ap@acme.test", "bounced");
+        await prisma.customer.update({
+          where: { id: customerId },
+          data: { contactEmail: "fixed@acme.test" },
+        });
+
+        expect(await includes(invoice.id)).toBe(true);
+      });
+
+      it("includes the invoice when a newer message to the same address was delivered (soft bounce)", async () => {
+        const invoice = await newOverdueInvoice();
+        const older = await mkOverdueInvoice();
+        await mkMessageTo(older.id, "ap@acme.test", "bounced");
+        await mkMessageTo(older.id, "ap@acme.test", "delivered");
+
+        expect(await includes(invoice.id)).toBe(true);
+      });
+
+      it("does not let another business's bounce on the same address exclude this one", async () => {
+        const invoice = await newOverdueInvoice();
+        const other = await createTenantFixture(prisma, "ap@acme.test");
+        try {
+          const otherInvoice = await other.mkInvoice(other.customerId);
+          const otherRun = await other.mkRun(otherInvoice, "completed");
+          await other.mkMessage({
+            invoiceId: otherInvoice,
+            customerId: other.customerId,
+            sequenceRunId: otherRun,
+            status: "bounced",
+            recipientEmail: "ap@acme.test",
+          });
+
+          expect(await includes(invoice.id)).toBe(true);
+        } finally {
+          await other.cleanup();
+        }
+      });
     });
 
     it("INCLUDES invoices whose only previous run was stopped because payment_received", async () => {
@@ -199,7 +342,7 @@ describe("PrismaSequenceTriggerRepository (integration)", () => {
         },
       });
 
-      const rows = await repo.findOverdueInvoicesWithoutRun(100, 0);
+      const { invoices: rows } = await repo.findOverdueInvoicesWithoutRun(100, 0);
       expect(rows.find((r) => r.invoiceId === invoice.id)).toBeDefined();
     });
   });
