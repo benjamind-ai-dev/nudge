@@ -19,12 +19,18 @@ import {
 import {
   RESEND_EVENTS_CUSTOMER_REPOSITORY,
 } from "./domain/resend-events-customer.repository";
-import { AI_DRAFT_PRODUCER } from "./domain/ai-draft.producer";
+import { RESEND_EVENTS_DELIVERY_PROBLEM_REPOSITORY } from "./domain/resend-events-delivery-problem.repository";
+import { PrismaResendEventsDeliveryProblemRepository } from "./infrastructure/resend-events-delivery-problem.repository";
+import { RESEND_EVENTS_ALERT_CONTEXT_REPOSITORY } from "./domain/resend-events-alert-context.repository";
+import { PrismaResendEventsAlertContextRepository } from "./infrastructure/resend-events-alert-context.repository";
 import { PrismaResendEventsMessageRepository } from "./infrastructure/resend-events-message.repository";
 import { PrismaResendEventsSequenceRunRepository } from "./infrastructure/resend-events-sequence-run.repository";
 import { PrismaResendEventsBusinessRepository } from "./infrastructure/resend-events-business.repository";
 import { PrismaResendEventsCustomerRepository } from "./infrastructure/resend-events-customer.repository";
-import { BullmqAiDraftProducer } from "./infrastructure/bullmq-ai-draft.producer";
+import { INBOUND_REPLY_REPOSITORY } from "./domain/inbound-reply.repository";
+import { PrismaInboundReplyRepository } from "./infrastructure/prisma-inbound-reply.repository";
+import { RECEIVED_EMAIL_FETCHER } from "./domain/received-email.fetcher";
+import { ResendReceivedEmailFetcher } from "./infrastructure/resend-received-email.fetcher";
 import { EMAIL_SERVICE } from "../message-send/domain/email.service";
 import { ResendEmailService } from "../message-send/infrastructure/resend-email.service";
 
@@ -55,8 +61,20 @@ import { ResendEmailService } from "../message-send/infrastructure/resend-email.
       useClass: PrismaResendEventsCustomerRepository,
     },
     {
-      provide: AI_DRAFT_PRODUCER,
-      useClass: BullmqAiDraftProducer,
+      provide: RESEND_EVENTS_DELIVERY_PROBLEM_REPOSITORY,
+      useClass: PrismaResendEventsDeliveryProblemRepository,
+    },
+    {
+      provide: RESEND_EVENTS_ALERT_CONTEXT_REPOSITORY,
+      useClass: PrismaResendEventsAlertContextRepository,
+    },
+    {
+      provide: INBOUND_REPLY_REPOSITORY,
+      useClass: PrismaInboundReplyRepository,
+    },
+    {
+      provide: RECEIVED_EMAIL_FETCHER,
+      useClass: ResendReceivedEmailFetcher,
     },
     {
       provide: EMAIL_SERVICE,

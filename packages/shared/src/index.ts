@@ -27,6 +27,7 @@ export type {
 export { encrypt, decrypt } from "./crypto/encrypt";
 export {
   STOPPED_REASONS,
+  NO_AUTO_RESTART_STOPPED_REASONS,
   type StoppedReason,
   PAUSED_REASONS,
   type PausedReason,

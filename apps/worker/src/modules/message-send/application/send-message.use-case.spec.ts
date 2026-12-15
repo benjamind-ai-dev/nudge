@@ -148,6 +148,24 @@ describe("SendMessageUseCase", () => {
       expect(emailService.send.mock.calls[0][0].replyTo).toBe("notifications@paynudge.net");
     });
 
+    it("records isOwnerAlert on the message row at send time", async () => {
+      repo.findRunById.mockResolvedValue(createMockRun({ stepIsOwnerAlert: true }));
+      repo.findNextStep.mockResolvedValue(null);
+      await useCase.execute({ sequenceRunId: "run-1", businessId: "biz-1" });
+      expect(repo.createMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ isOwnerAlert: true }),
+      );
+    });
+
+    it("records isOwnerAlert=false for customer emails", async () => {
+      repo.findRunById.mockResolvedValue(createMockRun());
+      repo.findNextStep.mockResolvedValue(null);
+      await useCase.execute({ sequenceRunId: "run-1", businessId: "biz-1" });
+      expect(repo.createMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ isOwnerAlert: false }),
+      );
+    });
+
     it("fetches before writing the queued row and attaches the PDF", async () => {
       repo.findRunById.mockResolvedValue(createMockRun({ stepAttachInvoicePdf: true }));
       repo.findNextStep.mockResolvedValue(null);
@@ -617,7 +635,7 @@ describe("SendMessageUseCase", () => {
     expect(repo.completeRun).toHaveBeenCalledWith("run-1", "biz-1");
   });
 
-  it("appends a Pay Invoice HTML button when the step toggle is on and the invoice has a payment link", async () => {
+  it("appends a Pay invoice HTML button when the step toggle is on and the invoice has a payment link", async () => {
     const run = createMockRun({
       paymentLinkUrl: "https://pay.example.com/inv-1",
       stepIncludePaymentLink: true,
@@ -631,7 +649,10 @@ describe("SendMessageUseCase", () => {
     expect(emailService.send).toHaveBeenCalledTimes(1);
     const sent = emailService.send.mock.calls[0][0];
     expect(sent.html).toContain("Hi Sarah, please pay your invoice.");
-    expect(sent.html).toMatch(/<a [^>]*href="https:\/\/pay\.example\.com\/inv-1"[^>]*>\s*Pay Invoice\s*<\/a>/);
+    expect(sent.html).toMatch(/<a [^>]*href="https:\/\/pay\.example\.com\/inv-1"[^>]*>\s*Pay invoice\s*<\/a>/);
+    expect(sent.html).toContain('bgcolor="#3f5f7f"');
+    expect(sent.html).toContain("font-weight:500");
+    expect(sent.html).not.toContain("#111");
   });
 
   it("does not append the button when the step toggle is off", async () => {
@@ -647,7 +668,7 @@ describe("SendMessageUseCase", () => {
 
     const sent = emailService.send.mock.calls[0][0];
     expect(sent.html).toContain("Body without button.");
-    expect(sent.html).not.toContain("Pay Invoice");
+    expect(sent.html).not.toContain("Pay invoice");
     expect(sent.html).not.toContain("<a href=");
   });
 
@@ -665,7 +686,7 @@ describe("SendMessageUseCase", () => {
     expect(emailService.send).toHaveBeenCalledTimes(1);
     const sent = emailService.send.mock.calls[0][0];
     expect(sent.html).toContain("Body with no link.");
-    expect(sent.html).not.toContain("Pay Invoice");
+    expect(sent.html).not.toContain("Pay invoice");
   });
 
   it("HTML-escapes special characters in the payment link URL", async () => {
@@ -703,7 +724,7 @@ describe("SendMessageUseCase", () => {
     expect(emailService.send).toHaveBeenCalledTimes(1);
     const sent = emailService.send.mock.calls[0][0];
     expect(sent.html).toContain("Internal alert body.");
-    expect(sent.html).not.toContain("Pay Invoice");
+    expect(sent.html).not.toContain("Pay invoice");
     expect(sent.to).toBe("bob@bobsplumbing.com"); // businessSenderEmail from factory — confirms it routed to owner
   });
 
@@ -758,8 +779,8 @@ describe("SendMessageUseCase", () => {
       await useCase.execute({ sequenceRunId: "run-1", businessId: "biz-1" });
 
       const sent = emailService.send.mock.calls[0][0];
-      expect(sent.html).toMatch(/^Invoice body\.<br><br><p/);
-      expect(sent.html).toContain("Pay Invoice");
+      expect(sent.html).toMatch(/^Invoice body\.<br><br><table/);
+      expect(sent.html).toContain("Pay invoice");
     });
 
     it("joins body, signature, and payment link with <br><br> separators", async () => {
@@ -779,7 +800,7 @@ describe("SendMessageUseCase", () => {
       await useCase.execute({ sequenceRunId: "run-1", businessId: "biz-1" });
 
       const sent = emailService.send.mock.calls[0][0];
-      expect(sent.html).toMatch(/^Invoice body\.<br><br>— Bob<br><br><p/);
+      expect(sent.html).toMatch(/^Invoice body\.<br><br>— Bob<br><br><table/);
     });
   });
 
@@ -905,7 +926,7 @@ describe("SendMessageUseCase", () => {
       await useCase.execute({ sequenceRunId: "run-1", businessId: "biz-1" });
 
       const sent = emailService.send.mock.calls[0][0];
-      expect(sent.html).not.toContain("Pay Invoice");
+      expect(sent.html).not.toContain("Pay invoice");
     });
 
     it("overrides includePaymentLink=true on first send adds the payment button even when step says false", async () => {
@@ -923,7 +944,7 @@ describe("SendMessageUseCase", () => {
       await useCase.execute({ sequenceRunId: "run-1", businessId: "biz-1" });
 
       const sent = emailService.send.mock.calls[0][0];
-      expect(sent.html).toContain("Pay Invoice");
+      expect(sent.html).toContain("Pay invoice");
     });
 
     it("skips first send and advances the run when firstStepSkip=true", async () => {
