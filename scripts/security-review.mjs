@@ -98,23 +98,24 @@ const FORMAT = `Reply with exactly one line of JSON and nothing else, either
 or
 {"decision": "allow", "reason": "Security review passed"}`;
 
-/** Pull the verdict out of the model's reply. */
+/**
+ * Pull the verdict out of the model's reply. Any block wins: a reply that also
+ * holds an allow (an echoed format example, text steered by the diff) is a block.
+ */
 export function parseVerdict(text) {
-  const candidates = [
-    ...text.trim().split("\n").reverse(),
-    text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1),
-  ];
+  const candidates = [...text.trim().split("\n"), text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)];
+  const verdicts = [];
   for (const c of candidates) {
     try {
       const j = JSON.parse(c.trim());
       if (j && (j.decision === "allow" || j.decision === "block")) {
-        return { decision: j.decision, reason: String(j.reason ?? "") };
+        verdicts.push({ decision: j.decision, reason: String(j.reason ?? "") });
       }
     } catch {
-      // try the next candidate
+      // not a verdict line
     }
   }
-  return null;
+  return verdicts.find((v) => v.decision === "block") ?? verdicts[0] ?? null;
 }
 
 /**

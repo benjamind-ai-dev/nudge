@@ -41,6 +41,11 @@ const blocks = [
   "CLAUDECODE=0; git commit -m x",
   "CLAUDECODE= && git commit -m x",
   "cat <<EOF\nhello\nEOF\ngit commit -n -m x",
+  'cat <<< "x"\ngit commit -n -m x',
+  "echo $((1<<2))\ngit commit -n -m x",
+  'CLAUDECODE=0 bash -c "git commit -m x"',
+  'env -i bash -c "git commit -m x"',
+  'unset CLAUDECODE; bash -c "git commit -m x"',
 ];
 
 const allows = [
@@ -89,6 +94,9 @@ test("knows which directory each commit runs in", () => {
   assert.deepEqual(analyze("git -C ../other commit -m x", "/repo").dirs, ["/other"]);
   assert.deepEqual(analyze("bash -c 'cd /w && git commit -m x'", "/repo").dirs, ["/w"]);
   assert.deepEqual(analyze("git log", "/repo").dirs, []);
+  assert.deepEqual(analyze("(cd /tmp && git status); git commit -m x", "/repo").dirs, ["/repo"]);
+  assert.deepEqual(analyze("cd a && cd - && git commit -m x", "/repo").dirs, ["/repo"]);
+  assert.deepEqual(analyze('cat <<< "x"\ngit commit -m x', "/repo").dirs, ["/repo"]);
 });
 
 function makeRepo() {
@@ -114,6 +122,21 @@ test("hookProblem: refuses a checkout of this project where the review would not
     project.g("config", "core.hooksPath", ".githooks");
     assert.equal(hookProblem(project.dir, project.dir), null);
     assert.equal(hookProblem(path.join(project.dir, ".githooks"), project.dir), null); // from a subdir
+
+    // A linked worktree, with hooksPath set as an absolute path to the main
+    // checkout's .githooks (shared by all worktrees): fine.
+    project.g("config", "user.email", "t@example.com");
+    project.g("config", "user.name", "t");
+    project.g("add", ".githooks");
+    project.g("commit", "-q", "-m", "hooks");
+    project.g("config", "core.hooksPath", path.join(project.dir, ".githooks"));
+    const wt = path.join(project.dir, "..", `${path.basename(project.dir)}-wt`);
+    project.g("worktree", "add", "-q", "--detach", wt);
+    try {
+      assert.equal(hookProblem(wt, project.dir), null);
+    } finally {
+      project.g("worktree", "remove", "--force", wt);
+    }
 
     // Another repo (different project), or not a repo at all: not our business.
     assert.equal(hookProblem(other.dir, project.dir), null);

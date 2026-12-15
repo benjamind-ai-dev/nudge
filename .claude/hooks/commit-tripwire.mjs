@@ -56,7 +56,17 @@ export function tokenize(command) {
       }
       heredocs.length = 0;
       i = pos - 1;
-    } else if (c === "<" && command[i + 1] === "<" && command[i + 2] !== "<") {
+    } else if (c === "<" && command.startsWith("<<<", i)) {
+      // A here-string: a redirection, not a heredoc.
+      push();
+      i += 2;
+    } else if (c === "$" && command.startsWith("((", i + 1)) {
+      // Arithmetic `$(( … ))`: `<<` in it is a shift, not a heredoc.
+      const end = command.indexOf("))", i + 3);
+      word += command.slice(i, end === -1 ? undefined : end + 2);
+      inWord = true;
+      i = end === -1 ? command.length : end + 1;
+    } else if (c === "<" && command[i + 1] === "<") {
       // `<<WORD`, `<<-WORD`, `<<'WORD'`, `<<"WORD"`: a heredoc starts after this line.
       push();
       let j = i + 2;
@@ -107,13 +117,18 @@ export function tokenize(command) {
   return tokens;
 }
 
+/** Simple commands (arrays of words), with "(" and ")" kept as markers for subshells. */
 function segments(tokens) {
   const out = [[]];
   for (const t of tokens) {
-    if (typeof t === "string") out[out.length - 1].push(t);
-    else out.push([]);
+    if (typeof t === "string") {
+      out[out.length - 1].push(t);
+    } else {
+      if (t.op === "(" || t.op === ")") out.push(t.op);
+      out.push([]);
+    }
   }
-  return out.filter((s) => s.length > 0);
+  return out.filter((s) => typeof s === "string" || s.length > 0);
 }
 
 const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s;
@@ -178,12 +193,21 @@ export function analyze(command, startDir) {
   return { reason, dirs };
 }
 
-function walk(command, startDir, dirs) {
+function walk(command, startDir, dirs, inheritedCleared = false) {
   if (!command.includes("commit")) return null;
-  let claudeCodeCleared = false;
+  let claudeCodeCleared = inheritedCleared;
   let cwd = startDir;
+  const cwdStack = []; // a `cd` inside ( … ) ends at the `)`
 
   for (let words of segments(tokenize(command))) {
+    if (words === "(") {
+      cwdStack.push(cwd);
+      continue;
+    }
+    if (words === ")") {
+      if (cwdStack.length) cwd = cwdStack.pop();
+      continue;
+    }
     let envCleared = false;
     // Leading assignments and `env` / `command` / `exec` / `export` wrappers.
     for (;;) {
@@ -229,8 +253,8 @@ function walk(command, startDir, dirs) {
     }
 
     if (words[0] === "cd") {
-      const target = words[1] && words[1] !== "-" ? words[1].replace(/^~(?=$|\/)/, homedir()) : homedir();
-      cwd = path.resolve(cwd, target);
+      if (words[1] === "-") cwd = startDir; // OLDPWD unknown: assume the start
+      else cwd = path.resolve(cwd, (words[1] ?? "~").replace(/^~(?=$|\/)/, homedir()));
       continue;
     }
     if (words[0] === "unset" && words.includes("CLAUDECODE")) {
@@ -243,13 +267,13 @@ function walk(command, startDir, dirs) {
       const c = words.findIndex((w, k) => k > 0 && /^-[a-zA-Z]*c[a-zA-Z]*$/.test(w));
       const script = c === -1 ? undefined : words.slice(c + 1).find((w) => !w.startsWith("-"));
       if (script) {
-        const inner = walk(script, cwd, dirs);
+        const inner = walk(script, cwd, dirs, claudeCodeCleared || envCleared);
         if (inner) return inner;
       }
       continue;
     }
     if (words[0] === "eval") {
-      const inner = walk(words.slice(1).join(" "), cwd, dirs);
+      const inner = walk(words.slice(1).join(" "), cwd, dirs, claudeCodeCleared || envCleared);
       if (inner) return inner;
       continue;
     }
@@ -262,7 +286,7 @@ function walk(command, startDir, dirs) {
       const alias = words[i] === "-c" ? words[i + 1]?.match(/^alias\.[^=]+=(.*)$/is) : null;
       if (alias) {
         const value = alias[1].trim();
-        const inner = walk(value.startsWith("!") ? value.slice(1) : `git ${value}`, dir, dirs);
+        const inner = walk(value.startsWith("!") ? value.slice(1) : `git ${value}`, dir, dirs, claudeCodeCleared || envCleared);
         if (inner) return inner;
       }
       if (words[i] === "-C") dir = path.resolve(dir, words[i + 1] ?? ".");
@@ -316,7 +340,11 @@ export function hookProblem(dir, projectDir) {
     return `the security review (.githooks/pre-commit) isn't in ${top}: this branch predates it. Merge main into the branch first, then commit.`;
   }
   const used = gitOut(dir, ["rev-parse", "--path-format=absolute", "--git-path", "hooks/pre-commit"]);
-  if (!used || real(path.dirname(used)) !== real(path.join(top, ".githooks"))) {
+  // Its own .githooks, or (core.hooksPath is shared by worktrees) the main
+  // checkout's, when hooksPath was set as an absolute path there.
+  const common = gitOut(dir, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+  const allowed = [path.join(top, ".githooks"), ...(common ? [path.join(path.dirname(common), ".githooks")] : [])].map(real);
+  if (!used || !allowed.includes(real(path.dirname(used)))) {
     return `git in ${top} isn't using its own .githooks, so the security review wouldn't run. Run \`pnpm install\` there (or: git config core.hooksPath .githooks) and commit again.`;
   }
   return null;
@@ -336,11 +364,17 @@ if (process.argv[1] && real(fileURLToPath(import.meta.url)) === real(path.resolv
     } catch {
       // not JSON: check the raw text
     }
-    const projectDir = process.env.CLAUDE_PROJECT_DIR || process.cwd();
-    const found = analyze(String(command).replace(/\\\n/g, ""), cwd || projectDir);
-    let reason = found.reason;
-    for (const dir of found.dirs) {
-      reason ??= hookProblem(dir, projectDir);
+    let reason = null;
+    try {
+      const projectDir = process.env.CLAUDE_PROJECT_DIR || process.cwd();
+      const found = analyze(String(command).replace(/\\\n/g, ""), cwd || projectDir);
+      reason = found.reason;
+      for (const dir of found.dirs) {
+        reason ??= hookProblem(dir, projectDir);
+      }
+    } catch (e) {
+      // Only exit 2 blocks: a crash must not let a commit through unchecked.
+      if (String(command).includes("commit")) reason = `the commit guard crashed (${e.message}); not letting the commit run.`;
     }
     if (reason) {
       process.stderr.write(`Commit guard: ${reason}\n`);

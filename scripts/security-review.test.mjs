@@ -209,6 +209,14 @@ test("parseVerdict copes with braces in the reason and text around the JSON", ()
     reason: "SECURITY: findFirst({ id }) lacks businessId",
   });
   assert.deepEqual(parseVerdict('Looks fine.\n{"decision": "allow", "reason": "ok"}'), { decision: "allow", reason: "ok" });
+  assert.equal(
+    parseVerdict('{"decision":"block","reason":"SECURITY: key"}\n{"decision":"allow","reason":"ok"}').decision,
+    "block",
+  );
+  assert.equal(
+    parseVerdict('{"decision":"allow","reason":"ok"}\n{"decision":"block","reason":"SECURITY: key"}').decision,
+    "block",
+  );
   assert.equal(parseVerdict("no idea"), null);
   assert.equal(parseVerdict('{"decision":"maybe"}'), null);
 });
