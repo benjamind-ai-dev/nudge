@@ -27,7 +27,7 @@ const PLANS: PlanCardData[] = [
     tagline: "For solo operators.",
     features: [
       "1 team member",
-      "2 follow-up sequences",
+      "Unlimited follow-up sequences",
       "Email reminders",
       "QuickBooks or Xero",
       "Email support",
@@ -41,7 +41,7 @@ const PLANS: PlanCardData[] = [
     featured: true,
     features: [
       "5 team members",
-      "10 follow-up sequences",
+      "Unlimited follow-up sequences",
       "Email + SMS reminders",
       "QuickBooks + Xero",
       "Priority support",
