@@ -68,11 +68,11 @@
             "timeout": 120
           },
           {
-            "type": "agent",
+            "type": "command",
             "if": "Bash(git commit *)",
-            "prompt": "You are a security reviewer. Run `git diff --cached` to see the staged changes. Check for:\n\n1. **Hardcoded secrets**: API keys, tokens, passwords, connection strings in code (not .env)\n2. **PII exposure**: Logging of email addresses, names, phone numbers, or other PII. Check that PII is anonymized before Claude API calls.\n3. **Missing tenant isolation**: Any database query on tenant data without business_id in the WHERE clause\n4. **Injection risks**: Raw SQL without parameterization, unsanitized user input in queries\n5. **Auth bypass**: Endpoints missing auth guards, direct Clerk token access without middleware\n6. **Sensitive data in responses**: Tokens, internal IDs, or credentials leaked in API responses\n\nIf you find security issues, respond with:\n{\"decision\": \"block\", \"reason\": \"SECURITY: <concise list of issues found>\"}\n\nIf the code passes security review, respond with:\n{\"decision\": \"allow\", \"reason\": \"Security review passed\"}",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/security-review.sh",
             "statusMessage": "Running security review...",
-            "timeout": 120
+            "timeout": 180
           }
         ]
       }
