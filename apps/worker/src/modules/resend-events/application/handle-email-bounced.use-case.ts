@@ -18,7 +18,7 @@ import {
 import {
   type ResendEventsAlertContextRepository,
   RESEND_EVENTS_ALERT_CONTEXT_REPOSITORY,
-  classifyEmailProblem,
+  wentToBusinessOwner,
 } from "../domain/resend-events-alert-context.repository";
 import {
   type EmailService,
@@ -60,38 +60,36 @@ export class HandleEmailBouncedUseCase {
       return;
     }
 
-    const context = await this.alertContextRepo.findForMessage(message.id, message.businessId);
-    const scope = context ? classifyEmailProblem(context) : null;
-
-    if (context && scope?.kind === "customer") {
-      // A dead address is dead for every invoice of this customer, not just this one.
-      await this.runRepo.stopActiveRunsForCustomer(
-        message.businessId,
-        context.customerId,
-        scope.address,
-        STOPPED_REASONS.EMAIL_BOUNCED,
-      );
-    } else if (!context && message.sequenceRunId) {
-      await this.runRepo.stopRun(message.sequenceRunId, message.businessId, STOPPED_REASONS.EMAIL_BOUNCED);
-    }
-
-    // false on a retried webhook batch: the alert must go out once only.
+    // Retried webhook batch: the status is already set and everything below already ran.
     const transitioned = await this.messageRepo.updateStatus(message.id, message.businessId, "bounced");
+    if (!transitioned) return;
 
-    if (scope && scope.kind !== "customer") {
+    const context = await this.alertContextRepo.findForMessage(message.id, message.businessId);
+
+    if (context && wentToBusinessOwner(context)) {
       this.logger.log({
-        msg: scope.kind === "owner_alert"
-          ? "Email bounce on an owner-alert message — customer runs untouched, no alert"
-          : "Email bounce for an address the customer no longer has — customer runs untouched, no alert",
+        msg: "Bounce on an owner-alert message — customer runs untouched, no alert",
         messageId: message.id,
         businessId: message.businessId,
       });
+      return;
     }
 
-    const business =
-      transitioned && context && scope?.kind === "customer"
-        ? await this.businessRepo.findWithOwner(message.businessId)
-        : null;
+    // A dead address is dead for every invoice of this customer; when the
+    // customer's address has changed since (or is unknown) only this run stops.
+    const customerWide = context?.recipientEmail
+      ? (await this.runRepo.stopActiveRunsForCustomer(
+          message.businessId,
+          context.customerId,
+          context.recipientEmail,
+          STOPPED_REASONS.EMAIL_BOUNCED,
+        )) > 0
+      : false;
+    if (!customerWide && message.sequenceRunId) {
+      await this.runRepo.stopRun(message.sequenceRunId, message.businessId, STOPPED_REASONS.EMAIL_BOUNCED);
+    }
+
+    const business = context ? await this.businessRepo.findWithOwner(message.businessId) : null;
 
     if (business && context) {
       try {
@@ -101,7 +99,9 @@ export class HandleEmailBouncedUseCase {
           subject: `Action needed: email to ${context.customerName} bounced`,
           html: renderOwnerAlertEmail({
             paragraphs: [
-              "Your follow-up email bounced, so it never reached your customer. Follow-ups for this customer are stopped.",
+              customerWide
+                ? "Your follow-up email bounced, so it never reached your customer. Follow-ups for this customer are stopped."
+                : "Your follow-up email bounced, so it never reached your customer. Follow-ups for this invoice are stopped.",
               "Fix their email address in QuickBooks or Xero, then restart follow-ups from Nudge.",
             ],
             details: context,

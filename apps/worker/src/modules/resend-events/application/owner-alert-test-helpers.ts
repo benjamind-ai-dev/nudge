@@ -21,8 +21,7 @@ export const mockContext: MessageAlertContext = {
   invoiceNumber: "INV-1042",
   amountDueCents: 123456,
   recipientEmail: "ap@globex.test",
-  customerContactEmail: "AP@Globex.test",
-  isOwnerAlert: false,
+  businessAddresses: ["sender@acme.test", "sandra@example.com"],
 };
 
 export function makeMessageRepo(

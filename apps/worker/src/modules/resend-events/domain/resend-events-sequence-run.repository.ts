@@ -3,7 +3,7 @@ export interface ResendEventsSequenceRunRepository {
   /**
    * Stops every active or paused run on any invoice of this customer, within
    * one business, but only while the customer's current contact email still
-   * equals `contactEmail` (case-insensitive) — a late webhook after the owner
+   * equals `contactEmail` (trimmed, case-insensitive) — a late webhook after the owner
    * fixed the address stops nothing. Returns how many runs were stopped.
    */
   stopActiveRunsForCustomer(

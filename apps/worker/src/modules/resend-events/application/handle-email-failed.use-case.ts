@@ -18,7 +18,7 @@ import {
 import {
   type ResendEventsAlertContextRepository,
   RESEND_EVENTS_ALERT_CONTEXT_REPOSITORY,
-  classifyEmailProblem,
+  wentToBusinessOwner,
 } from "../domain/resend-events-alert-context.repository";
 import {
   type EmailService,
@@ -60,40 +60,28 @@ export class HandleEmailFailedUseCase {
       return;
     }
 
-    const context = await this.alertContextRepo.findForMessage(message.id, message.businessId);
-    const scope = context ? classifyEmailProblem(context) : null;
-
-    // A failed send leaves the run active, so every later step would fail and
-    // alert again: treat it like a bounce for this customer.
-    if (context && scope?.kind === "customer") {
-      await this.runRepo.stopActiveRunsForCustomer(
-        message.businessId,
-        context.customerId,
-        scope.address,
-        STOPPED_REASONS.EMAIL_FAILED,
-      );
-    } else if (!context && message.sequenceRunId) {
-      await this.runRepo.stopRun(message.sequenceRunId, message.businessId, STOPPED_REASONS.EMAIL_FAILED);
-    }
-
-    // false on a retried webhook batch: the alert must go out once only.
+    // Retried webhook batch: the status is already set and everything below already ran.
     const transitioned = await this.messageRepo.updateStatus(message.id, message.businessId, "failed");
+    if (!transitioned) return;
 
-    if (scope && scope.kind !== "customer") {
+    const context = await this.alertContextRepo.findForMessage(message.id, message.businessId);
+
+    // A failed send is not proof the address is dead (Resend also fails sends
+    // for quota or rate limits), so only this message's own run stops.
+    if (context && wentToBusinessOwner(context)) {
       this.logger.log({
-        msg:
-          scope.kind === "owner_alert"
-            ? "Failed send on an owner-alert message — customer runs untouched, no alert"
-            : "Failed send for an address the customer no longer has — customer runs untouched, no alert",
+        msg: "Failed send on an owner-alert message — runs untouched, no alert",
         messageId: message.id,
         businessId: message.businessId,
       });
+      return;
     }
 
-    const business =
-      transitioned && context && scope?.kind === "customer"
-        ? await this.businessRepo.findWithOwner(message.businessId)
-        : null;
+    if (message.sequenceRunId) {
+      await this.runRepo.stopRun(message.sequenceRunId, message.businessId, STOPPED_REASONS.EMAIL_FAILED);
+    }
+
+    const business = context ? await this.businessRepo.findWithOwner(message.businessId) : null;
 
     if (business && context) {
       try {
@@ -103,8 +91,7 @@ export class HandleEmailFailedUseCase {
           subject: `Action needed: email to ${context.customerName} was not sent`,
           html: renderOwnerAlertEmail({
             paragraphs: [
-              "Your follow-up email could not be sent, so it never reached your customer. Follow-ups for this customer are stopped.",
-              "Check their email address in QuickBooks or Xero, then restart follow-ups from Nudge.",
+              "This email wasn't sent. Follow-ups for this invoice are paused until you restart them from Nudge.",
             ],
             details: context,
             linkUrl: `${this.config.get("FRONTEND_URL", { infer: true })}/invoices`,

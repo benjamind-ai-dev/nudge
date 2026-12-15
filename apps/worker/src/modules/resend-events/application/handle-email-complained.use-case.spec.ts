@@ -39,12 +39,12 @@ describe("HandleEmailComplainedUseCase", () => {
     expect(runRepo.pauseRun).not.toHaveBeenCalled();
   });
 
-  it("falls back to stopping the message's run when no alert context is found", async () => {
-    const { useCase, runRepo, emailService } = build(makeAlertContextRepo(null));
+  it("does nothing more on a retried batch", async () => {
+    const { useCase, messageRepo, runRepo, emailService } = build();
+    messageRepo.updateStatus.mockResolvedValue(false);
     await useCase.execute({ externalMessageId: "re_abc" });
 
-    expect(runRepo.stopRun).toHaveBeenCalledWith("run-uuid", "biz-uuid", "spam_complaint");
-    expect(runRepo.pauseRun).not.toHaveBeenCalled();
+    expect(runRepo.stopActiveRunsForCustomer).not.toHaveBeenCalled();
     expect(emailService.send).not.toHaveBeenCalled();
   });
 
@@ -57,26 +57,30 @@ describe("HandleEmailComplainedUseCase", () => {
     expect(sent.subject).toContain("Globex Ltd");
     expect(sent.html).toContain("INV-1042");
     expect(sent.html).toContain("$1,234.56");
-    expect(sent.html).toContain("are stopped");
+    expect(sent.html).toContain("Follow-ups for this customer are stopped");
     expect(sent.html).not.toMatch(/paused/i);
     expect(sent.html).toContain('href="https://app.example.test/invoices"');
   });
 
-  it("leaves the customer's runs alone and sends no alert for an owner-alert message", async () => {
+  it("still stops this run and alerts (invoice copy) when the address changed or is unknown", async () => {
     const { useCase, runRepo, emailService } = build(
-      makeAlertContextRepo({ ...mockContext, isOwnerAlert: true }),
+      makeAlertContextRepo({ ...mockContext, recipientEmail: null }),
+    );
+    await useCase.execute({ externalMessageId: "re_abc" });
+
+    expect(runRepo.stopRun).toHaveBeenCalledWith("run-uuid", "biz-uuid", "spam_complaint");
+    expect(runRepo.pauseRun).not.toHaveBeenCalled();
+    expect(emailService.send.mock.calls[0][0].html).toContain("Follow-ups for this invoice are stopped");
+  });
+
+  it("leaves the customer's runs alone and sends no alert when the message went to the business", async () => {
+    const { useCase, runRepo, emailService } = build(
+      makeAlertContextRepo({ ...mockContext, recipientEmail: "sender@acme.test" }),
     );
     await useCase.execute({ externalMessageId: "re_abc" });
 
     expect(runRepo.stopActiveRunsForCustomer).not.toHaveBeenCalled();
-    expect(emailService.send).not.toHaveBeenCalled();
-  });
-
-  it("sends the alert once: a retried batch sends nothing", async () => {
-    const { useCase, messageRepo, emailService } = build();
-    messageRepo.updateStatus.mockResolvedValue(false);
-    await useCase.execute({ externalMessageId: "re_abc" });
-
+    expect(runRepo.stopRun).not.toHaveBeenCalled();
     expect(emailService.send).not.toHaveBeenCalled();
   });
 

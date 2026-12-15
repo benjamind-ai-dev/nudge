@@ -18,7 +18,7 @@ import {
 import {
   type ResendEventsAlertContextRepository,
   RESEND_EVENTS_ALERT_CONTEXT_REPOSITORY,
-  classifyEmailProblem,
+  wentToBusinessOwner,
 } from "../domain/resend-events-alert-context.repository";
 import {
   type EmailService,
@@ -60,38 +60,38 @@ export class HandleEmailComplainedUseCase {
       return;
     }
 
-    const context = await this.alertContextRepo.findForMessage(message.id, message.businessId);
-    const scope = context ? classifyEmailProblem(context) : null;
-
-    if (context && scope?.kind === "customer") {
-      // A dead address is dead for every invoice of this customer, not just this one.
-      await this.runRepo.stopActiveRunsForCustomer(
-        message.businessId,
-        context.customerId,
-        scope.address,
-        STOPPED_REASONS.SPAM_COMPLAINT,
-      );
-    } else if (!context && message.sequenceRunId) {
-      await this.runRepo.stopRun(message.sequenceRunId, message.businessId, STOPPED_REASONS.SPAM_COMPLAINT);
-    }
-
-    // false on a retried webhook batch: the alert must go out once only.
+    // Retried webhook batch: the status is already set and everything below already ran.
+    // (messages.status has no "complained" value, so a complaint is stored as "failed".)
     const transitioned = await this.messageRepo.updateStatus(message.id, message.businessId, "failed");
+    if (!transitioned) return;
 
-    if (scope && scope.kind !== "customer") {
+    const context = await this.alertContextRepo.findForMessage(message.id, message.businessId);
+
+    if (context && wentToBusinessOwner(context)) {
       this.logger.log({
-        msg: scope.kind === "owner_alert"
-          ? "Spam complaint on an owner-alert message — customer runs untouched, no alert"
-          : "Spam complaint for an address the customer no longer has — customer runs untouched, no alert",
+        msg: "Spam complaint on an owner-alert message — customer runs untouched, no alert",
         messageId: message.id,
         businessId: message.businessId,
       });
+      return;
     }
 
-    const business =
-      transitioned && context && scope?.kind === "customer"
-        ? await this.businessRepo.findWithOwner(message.businessId)
-        : null;
+    // Stopped, not paused: a complaint needs a human and must not count as
+    // "being followed up". Customer-wide while the address is still theirs;
+    // otherwise (address changed or unknown) only this run.
+    const customerWide = context?.recipientEmail
+      ? (await this.runRepo.stopActiveRunsForCustomer(
+          message.businessId,
+          context.customerId,
+          context.recipientEmail,
+          STOPPED_REASONS.SPAM_COMPLAINT,
+        )) > 0
+      : false;
+    if (!customerWide && message.sequenceRunId) {
+      await this.runRepo.stopRun(message.sequenceRunId, message.businessId, STOPPED_REASONS.SPAM_COMPLAINT);
+    }
+
+    const business = context ? await this.businessRepo.findWithOwner(message.businessId) : null;
 
     if (business && context) {
       try {
@@ -101,7 +101,9 @@ export class HandleEmailComplainedUseCase {
           subject: `Action needed: ${context.customerName} marked your email as spam`,
           html: renderOwnerAlertEmail({
             paragraphs: [
-              "Your customer marked a follow-up email as spam. Follow-ups for this customer are stopped and will not restart on their own.",
+              customerWide
+                ? "Your customer marked a follow-up email as spam. Follow-ups for this customer are stopped and will not restart on their own."
+                : "Your customer marked a follow-up email as spam. Follow-ups for this invoice are stopped and will not restart on their own.",
               "You may want to reach out through a different channel, such as a phone call.",
             ],
             details: context,
