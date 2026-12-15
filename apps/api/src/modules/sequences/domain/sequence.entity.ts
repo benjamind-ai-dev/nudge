@@ -35,7 +35,7 @@ export interface SequenceSummary {
   stepCount: number;
   activeRuns: number;
   inUse: boolean;
-  inUseReason: "default" | "running" | "assigned" | "history" | null;
+  inUseReason: "running" | "assigned" | "history" | null;
   relationshipTier: { id: string; name: string } | null;
   createdAt: Date;
   updatedAt: Date;

@@ -204,16 +204,13 @@ describe("PrismaSequenceRepository default follow-up (integration)", () => {
     await expect(repo.delete(randomUUID(), businessId)).rejects.toBeInstanceOf(SequenceNotFoundError);
   });
 
-  it("hasDefault is tenant scoped, and the default summary reports inUseReason 'default'", async () => {
-    const mine = await mkBusiness();
-    const theirs = await mkBusiness();
-    const def = await mkSequence(theirs, true);
+  it("the default follow-up's summary keeps the normal inUseReason (no 'default' reason)", async () => {
+    const businessId = await mkBusiness();
+    const def = await mkSequence(businessId, true);
 
-    expect(await repo.hasDefault(mine)).toBe(false);
-    expect(await repo.hasDefault(theirs)).toBe(true);
+    const [row] = await repo.findAllByBusiness(businessId);
 
-    const [row] = await repo.findAllByBusiness(theirs);
-    expect(row).toMatchObject({ id: def, inUse: true, inUseReason: "default" });
+    expect(row).toMatchObject({ id: def, isDefault: true, inUse: false, inUseReason: null });
   });
 
   it("the database refuses a second default for the same business", async () => {

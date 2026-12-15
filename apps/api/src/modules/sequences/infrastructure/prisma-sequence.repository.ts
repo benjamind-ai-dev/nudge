@@ -106,9 +106,8 @@ function toSummary(row: {
   const activeRuns = row._count.runs;
   const hasAnyRun = row.runs.length > 0;
   const assigned = row._count.tiersUsingAsDefault > 0 || row.customersUsingAsOverride.length > 0;
-  const inUseReason: SequenceSummary["inUseReason"] = row.isDefault
-    ? "default"
-    : activeRuns > 0 ? "running" : assigned ? "assigned" : hasAnyRun ? "history" : null;
+  const inUseReason: SequenceSummary["inUseReason"] =
+    activeRuns > 0 ? "running" : assigned ? "assigned" : hasAnyRun ? "history" : null;
   return {
     id: row.id,
     businessId: row.businessId,
@@ -315,7 +314,12 @@ export class PrismaSequenceRepository implements SequenceRepository {
     // isDefault: false in the where clause so a default can never be deleted, even if it became
     // the default after the use case's check.
     const { count } = await this.prisma.sequence.deleteMany({ where: { id, businessId, isDefault: false } });
-    if (count === 0) throw new DefaultSequenceCannotBeDeletedError(id);
+    if (count === 0) {
+      // Re-read to tell "gone meanwhile" from "is the default".
+      const row = await this.prisma.sequence.findFirst({ where: { id, businessId }, select: { isDefault: true } });
+      if (!row) throw new SequenceNotFoundError(id);
+      if (row.isDefault) throw new DefaultSequenceCannotBeDeletedError(id);
+    }
   }
 
   async setDefault(id: string, businessId: string): Promise<SequenceSummary> {
@@ -341,14 +345,6 @@ export class PrismaSequenceRepository implements SequenceRepository {
       if (!row) throw new SequenceNotFoundError(id);
       return toSummary(row);
     });
-  }
-
-  async hasDefault(businessId: string): Promise<boolean> {
-    const row = await this.prisma.sequence.findFirst({
-      where: { businessId, isDefault: true },
-      select: { id: true },
-    });
-    return row !== null;
   }
 
   async isDefaultSequence(id: string, businessId: string): Promise<boolean> {

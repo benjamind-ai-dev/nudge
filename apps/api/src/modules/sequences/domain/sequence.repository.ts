@@ -55,8 +55,6 @@ export interface SequenceRepository {
   delete(id: string, businessId: string): Promise<void>;
   /** True only when this business's sequence exists and is its default (false for unknown / other-tenant ids). */
   isDefaultSequence(id: string, businessId: string): Promise<boolean>;
-  /** True when the business already has a default follow-up. */
-  hasDefault(businessId: string): Promise<boolean>;
   /**
    * Atomically unset the business's current default and set this one, under a business-row lock.
    * Throws SequenceNotFoundError if it is not this business's, and the CannotDefault* errors if it
