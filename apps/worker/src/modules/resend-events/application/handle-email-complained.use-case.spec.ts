@@ -29,7 +29,7 @@ describe("HandleEmailComplainedUseCase", () => {
     const { useCase, messageRepo, runRepo } = build();
     await useCase.execute({ externalMessageId: "re_abc" });
 
-    expect(messageRepo.updateStatus).toHaveBeenCalledWith("msg-uuid", "biz-uuid", "failed");
+    expect(messageRepo.updateStatus).toHaveBeenCalledWith("msg-uuid", "biz-uuid", "complained");
     expect(runRepo.stopActiveRunsForCustomer).toHaveBeenCalledWith(
       "biz-uuid",
       "cust-uuid",

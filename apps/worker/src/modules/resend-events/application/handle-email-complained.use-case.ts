@@ -61,8 +61,7 @@ export class HandleEmailComplainedUseCase {
     }
 
     // Retried webhook batch: the status is already set and everything below already ran.
-    // (messages.status has no "complained" value, so a complaint is stored as "failed".)
-    const transitioned = await this.messageRepo.updateStatus(message.id, message.businessId, "failed");
+    const transitioned = await this.messageRepo.updateStatus(message.id, message.businessId, "complained");
     if (!transitioned) return;
 
     const context = await this.alertContextRepo.findForMessage(message.id, message.businessId);
