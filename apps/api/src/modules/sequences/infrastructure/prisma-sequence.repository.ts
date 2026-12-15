@@ -11,7 +11,13 @@ import type {
   ReplaceSequenceData,
 } from "../domain/sequence.repository";
 import type { SequenceSummary, SequenceStep, SequenceWithSteps } from "../domain/sequence.entity";
-import { SequenceNotFoundError, SequenceStepNotFoundError } from "../domain/sequence.errors";
+import {
+  CannotDefaultEmptySequenceError,
+  CannotDefaultPausedSequenceError,
+  DefaultSequenceCannotBeDeletedError,
+  SequenceNotFoundError,
+  SequenceStepNotFoundError,
+} from "../domain/sequence.errors";
 
 const STEP_SELECT = {
   id: true,
@@ -100,8 +106,9 @@ function toSummary(row: {
   const activeRuns = row._count.runs;
   const hasAnyRun = row.runs.length > 0;
   const assigned = row._count.tiersUsingAsDefault > 0 || row.customersUsingAsOverride.length > 0;
-  const inUseReason: SequenceSummary["inUseReason"] =
-    activeRuns > 0 ? "running" : assigned ? "assigned" : hasAnyRun ? "history" : null;
+  const inUseReason: SequenceSummary["inUseReason"] = row.isDefault
+    ? "default"
+    : activeRuns > 0 ? "running" : assigned ? "assigned" : hasAnyRun ? "history" : null;
   return {
     id: row.id,
     businessId: row.businessId,
@@ -305,7 +312,10 @@ export class PrismaSequenceRepository implements SequenceRepository {
   async delete(id: string, businessId: string): Promise<void> {
     const existing = await this.prisma.sequence.findFirst({ where: { id, businessId }, select: { id: true } });
     if (!existing) throw new SequenceNotFoundError(id);
-    await this.prisma.sequence.deleteMany({ where: { id, businessId } });
+    // isDefault: false in the where clause so a default can never be deleted, even if it became
+    // the default after the use case's check.
+    const { count } = await this.prisma.sequence.deleteMany({ where: { id, businessId, isDefault: false } });
+    if (count === 0) throw new DefaultSequenceCannotBeDeletedError(id);
   }
 
   async setDefault(id: string, businessId: string): Promise<SequenceSummary> {
@@ -313,8 +323,14 @@ export class PrismaSequenceRepository implements SequenceRepository {
       // Serialize concurrent set-default calls for this business: the second waits for the
       // first to commit, then runs its own unset/set (last writer wins, no unique violation).
       await tx.$queryRaw`SELECT id FROM businesses WHERE id = ${businessId}::uuid FOR UPDATE`;
-      const existing = await tx.sequence.findFirst({ where: { id, businessId }, select: { id: true } });
+      const existing = await tx.sequence.findFirst({
+        where: { id, businessId },
+        select: { id: true, isActive: true, _count: { select: { steps: true } } },
+      });
       if (!existing) throw new SequenceNotFoundError(id);
+      // Re-checked under the lock: it may have been paused or emptied since the use case looked.
+      if (!existing.isActive) throw new CannotDefaultPausedSequenceError(id);
+      if (existing._count.steps === 0) throw new CannotDefaultEmptySequenceError(id);
       // Unset first: the partial unique index allows only one default per business.
       await tx.sequence.updateMany({
         where: { businessId, isDefault: true, id: { not: id } },
@@ -325,6 +341,14 @@ export class PrismaSequenceRepository implements SequenceRepository {
       if (!row) throw new SequenceNotFoundError(id);
       return toSummary(row);
     });
+  }
+
+  async hasDefault(businessId: string): Promise<boolean> {
+    const row = await this.prisma.sequence.findFirst({
+      where: { businessId, isDefault: true },
+      select: { id: true },
+    });
+    return row !== null;
   }
 
   async isDefaultSequence(id: string, businessId: string): Promise<boolean> {

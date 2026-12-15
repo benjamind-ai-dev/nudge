@@ -78,6 +78,7 @@ const createMockRepo = (overrides: Partial<SequenceRepository> = {}): SequenceRe
   clearCustomerOverrideIfPointsHere: jest.fn().mockResolvedValue(false),
   setDefault: jest.fn(),
   isDefaultSequence: jest.fn().mockResolvedValue(false),
+  hasDefault: jest.fn().mockResolvedValue(false),
   ...overrides,
 });
 
@@ -105,17 +106,27 @@ describe("CreateSequenceUseCase", () => {
     expect(result).toMatchObject({ name: "Follow-Up" });
   });
 
-  it("makes a business's first follow-up its default", async () => {
-    const repo = createMockRepo({ countByBusiness: jest.fn().mockResolvedValue(0) });
+  it("creates a follow-up with steps as the default when the business has no default yet", async () => {
+    const repo = createMockRepo({ hasDefault: jest.fn().mockResolvedValue(false) });
     const useCase = new CreateSequenceUseCase(repo, createMockTierRepo(), makeEntitlements());
 
-    await useCase.execute("biz-1", { name: "First" });
+    await useCase.execute("biz-1", { name: "First", steps: [mkStep(1)] });
 
-    expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ isDefault: true }));
+    expect(repo.hasDefault).toHaveBeenCalledWith("biz-1");
+    expect(repo.createWithSteps).toHaveBeenCalledWith(expect.objectContaining({ isDefault: true }));
   });
 
-  it("does not make later follow-ups the default (with or without steps)", async () => {
-    const repo = createMockRepo({ countByBusiness: jest.fn().mockResolvedValue(1) });
+  it("does not make an empty (no steps) follow-up the default", async () => {
+    const repo = createMockRepo({ hasDefault: jest.fn().mockResolvedValue(false) });
+    const useCase = new CreateSequenceUseCase(repo, createMockTierRepo(), makeEntitlements());
+
+    await useCase.execute("biz-1", { name: "Empty" });
+
+    expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ isDefault: false }));
+  });
+
+  it("does not make a new follow-up the default when the business already has one", async () => {
+    const repo = createMockRepo({ hasDefault: jest.fn().mockResolvedValue(true) });
     const useCase = new CreateSequenceUseCase(repo, createMockTierRepo(), makeEntitlements());
 
     await useCase.execute("biz-1", { name: "Second" });

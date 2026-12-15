@@ -2,7 +2,12 @@ import { Test } from "@nestjs/testing";
 import { PrismaClient, createDefaultTiersAndSequences } from "@nudge/database";
 import { randomUUID } from "crypto";
 import { PRISMA_CLIENT } from "../../../common/database/database.module";
-import { SequenceNotFoundError } from "../domain/sequence.errors";
+import {
+  CannotDefaultEmptySequenceError,
+  CannotDefaultPausedSequenceError,
+  DefaultSequenceCannotBeDeletedError,
+  SequenceNotFoundError,
+} from "../domain/sequence.errors";
 import { PrismaSequenceRepository } from "./prisma-sequence.repository";
 
 describe("PrismaSequenceRepository default follow-up (integration)", () => {
@@ -58,9 +63,22 @@ describe("PrismaSequenceRepository default follow-up (integration)", () => {
     return business.id;
   }
 
-  async function mkSequence(businessId: string, isDefault: boolean): Promise<string> {
+  // Steps are created by default so a sequence can be made the default.
+  async function mkSequence(
+    businessId: string,
+    isDefault: boolean,
+    opts: { isActive?: boolean; withStep?: boolean } = {},
+  ): Promise<string> {
     const seq = await prisma.sequence.create({
-      data: { businessId, name: `Seq ${randomUUID()}`, isDefault },
+      data: {
+        businessId,
+        name: `Seq ${randomUUID()}`,
+        isDefault,
+        isActive: opts.isActive ?? true,
+        ...(opts.withStep !== false && {
+          steps: { create: { stepOrder: 1, delayDays: 0, channel: "email", bodyTemplate: "Body" } },
+        }),
+      },
     });
     return seq.id;
   }
@@ -154,6 +172,48 @@ describe("PrismaSequenceRepository default follow-up (integration)", () => {
 
     expect(row.customerCount).toBe(2);
     expect(row.inUse).toBe(true);
+  });
+
+  it("setDefault re-checks paused / empty inside the transaction and changes nothing", async () => {
+    const businessId = await mkBusiness();
+    const current = await mkSequence(businessId, true);
+    const paused = await mkSequence(businessId, false, { isActive: false });
+    const empty = await mkSequence(businessId, false, { withStep: false });
+
+    await expect(repo.setDefault(paused, businessId)).rejects.toBeInstanceOf(CannotDefaultPausedSequenceError);
+    await expect(repo.setDefault(empty, businessId)).rejects.toBeInstanceOf(CannotDefaultEmptySequenceError);
+
+    expect(await defaultIds(businessId)).toEqual([current]);
+  });
+
+  it("delete refuses the default (even if the use case's earlier check was stale) and removes others", async () => {
+    const businessId = await mkBusiness();
+    const def = await mkSequence(businessId, true);
+    const other = await mkSequence(businessId, false);
+
+    await expect(repo.delete(def, businessId)).rejects.toBeInstanceOf(DefaultSequenceCannotBeDeletedError);
+    await repo.delete(other, businessId);
+
+    expect(await prisma.sequence.count({ where: { businessId } })).toBe(1);
+    expect(await defaultIds(businessId)).toEqual([def]);
+  });
+
+  it("delete of an unknown id keeps the old SequenceNotFoundError behaviour", async () => {
+    const businessId = await mkBusiness();
+
+    await expect(repo.delete(randomUUID(), businessId)).rejects.toBeInstanceOf(SequenceNotFoundError);
+  });
+
+  it("hasDefault is tenant scoped, and the default summary reports inUseReason 'default'", async () => {
+    const mine = await mkBusiness();
+    const theirs = await mkBusiness();
+    const def = await mkSequence(theirs, true);
+
+    expect(await repo.hasDefault(mine)).toBe(false);
+    expect(await repo.hasDefault(theirs)).toBe(true);
+
+    const [row] = await repo.findAllByBusiness(theirs);
+    expect(row).toMatchObject({ id: def, inUse: true, inUseReason: "default" });
   });
 
   it("the database refuses a second default for the same business", async () => {

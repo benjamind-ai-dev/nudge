@@ -16,6 +16,9 @@ export interface FollowUpCandidate {
  *                                            does not demote the customer to the default)
  *   4. otherwise the business default     -> active: use it; paused or missing: NONE
  *
+ * Pausing the default (or emptying it) is allowed: a paused default means "don't auto-send",
+ * exactly like any other paused follow-up.
+ *
  * "None" means the invoice is not enrolled. Callers pass `tierSequence` only
  * when the tier's sequence belongs to the same business.
  */

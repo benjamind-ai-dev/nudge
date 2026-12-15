@@ -25,6 +25,7 @@ function makeRepo(overrides: Partial<SequenceRepository> = {}): SequenceReposito
     clearCustomerOverrideIfPointsHere: jest.fn().mockResolvedValue(false),
     setDefault: jest.fn(),
     isDefaultSequence: jest.fn().mockResolvedValue(false),
+    hasDefault: jest.fn().mockResolvedValue(false),
     ...overrides,
   };
 }

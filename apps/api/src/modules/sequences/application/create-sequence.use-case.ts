@@ -55,8 +55,9 @@ export class CreateSequenceUseCase {
       await this.assertTierBelongsToBusiness(input.relationshipTierId, businessId);
     }
 
-    // A business's first follow-up becomes its default, so there is always exactly one.
-    const isDefault = count === 0;
+    // At most one default per business: a new follow-up is created as the default when the
+    // business has none yet and this one has at least one step (so it can actually send).
+    const isDefault = steps.length > 0 && !(await this.repo.hasDefault(businessId));
 
     if (steps.length > 0) {
       return this.repo.createWithSteps({
