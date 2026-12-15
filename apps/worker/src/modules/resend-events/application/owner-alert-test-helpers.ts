@@ -42,7 +42,7 @@ export function makeMessageRepo(
 }
 
 export function makeProblemRepo(
-  outcome: DeliveryProblemOutcome = { transitioned: true, customerWide: true },
+  outcome: DeliveryProblemOutcome = { transitioned: true, customerWide: true, runsAffected: 2 },
 ): jest.Mocked<ResendEventsDeliveryProblemRepository> {
   return { record: jest.fn().mockResolvedValue(outcome) };
 }

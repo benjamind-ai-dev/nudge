@@ -64,11 +64,22 @@ describe("HandleEmailComplainedUseCase", () => {
   it("uses the invoice copy and still alerts when only this run was stopped", async () => {
     const { useCase, emailService } = build({
       context: makeAlertContextRepo({ ...mockContext, recipientEmail: null }),
-      problemRepo: makeProblemRepo({ transitioned: true, customerWide: false }),
+      problemRepo: makeProblemRepo({ transitioned: true, customerWide: false, runsAffected: 1 }),
     });
     await useCase.execute({ externalMessageId: "re_abc" });
 
     expect(emailService.send.mock.calls[0][0].html).toContain("Follow-ups for this invoice are stopped");
+  });
+
+  it("never claims a stop that did not happen: says follow-ups were already stopped or paused", async () => {
+    const { useCase, emailService } = build({
+      problemRepo: makeProblemRepo({ transitioned: true, customerWide: false, runsAffected: 0 }),
+    });
+    await useCase.execute({ externalMessageId: "re_abc" });
+
+    const html = emailService.send.mock.calls[0][0].html;
+    expect(html).toContain("Follow-ups were already stopped or paused for this invoice.");
+    expect(html).not.toContain("are stopped");
   });
 
   it("skips silently when message is not found", async () => {
@@ -80,7 +91,7 @@ describe("HandleEmailComplainedUseCase", () => {
 
   it("does nothing more on a retried batch (already bounced/complained/failed)", async () => {
     const { useCase, emailService } = build({
-      problemRepo: makeProblemRepo({ transitioned: false, customerWide: false }),
+      problemRepo: makeProblemRepo({ transitioned: false, customerWide: false, runsAffected: 0 }),
     });
     await useCase.execute({ externalMessageId: "re_abc" });
     expect(emailService.send).not.toHaveBeenCalled();

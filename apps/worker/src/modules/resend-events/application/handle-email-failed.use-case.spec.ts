@@ -62,6 +62,17 @@ describe("HandleEmailFailedUseCase", () => {
     expect(sent.html).toContain('href="https://app.example.test/invoices"');
   });
 
+  it("never claims a pause that did not happen", async () => {
+    const { useCase, emailService } = build({
+      problemRepo: makeProblemRepo({ transitioned: true, customerWide: false, runsAffected: 0 }),
+    });
+    await useCase.execute({ externalMessageId: "re_abc" });
+
+    const html = emailService.send.mock.calls[0][0].html;
+    expect(html).toContain("Follow-ups were already stopped or paused for this invoice.");
+    expect(html).not.toContain("are paused until");
+  });
+
   it("skips silently when message is not found", async () => {
     const { useCase, problemRepo, emailService } = build({ message: makeMessageRepo(null) });
     await expect(useCase.execute({ externalMessageId: "re_unknown" })).resolves.not.toThrow();
@@ -71,7 +82,7 @@ describe("HandleEmailFailedUseCase", () => {
 
   it("does nothing more on a retried batch (already bounced/complained/failed)", async () => {
     const { useCase, emailService } = build({
-      problemRepo: makeProblemRepo({ transitioned: false, customerWide: false }),
+      problemRepo: makeProblemRepo({ transitioned: false, customerWide: false, runsAffected: 0 }),
     });
     await useCase.execute({ externalMessageId: "re_abc" });
     expect(emailService.send).not.toHaveBeenCalled();

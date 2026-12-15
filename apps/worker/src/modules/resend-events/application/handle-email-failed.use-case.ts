@@ -110,7 +110,10 @@ export class HandleEmailFailedUseCase {
           subject: `Action needed: email to ${context.customerName} was not sent`,
           html: renderOwnerAlertEmail({
             paragraphs: [
-              "This email wasn't sent. Follow-ups for this invoice are paused until you restart them from Nudge.",
+              "This email wasn't sent. " +
+                (outcome.runsAffected > 0
+                  ? "Follow-ups for this invoice are paused until you restart them from Nudge."
+                  : "Follow-ups were already stopped or paused for this invoice."),
             ],
             details: context,
             linkUrl: `${this.config.get("FRONTEND_URL", { infer: true })}/invoices`,

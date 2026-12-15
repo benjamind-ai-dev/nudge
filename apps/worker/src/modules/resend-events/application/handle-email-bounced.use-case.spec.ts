@@ -69,7 +69,7 @@ describe("HandleEmailBouncedUseCase", () => {
 
   it("uses the invoice copy when only this run was stopped (address changed)", async () => {
     const { useCase, emailService } = build({
-      problemRepo: makeProblemRepo({ transitioned: true, customerWide: false }),
+      problemRepo: makeProblemRepo({ transitioned: true, customerWide: false, runsAffected: 1 }),
     });
     await useCase.execute({ externalMessageId: "re_abc" });
 
@@ -81,7 +81,7 @@ describe("HandleEmailBouncedUseCase", () => {
   it("falls back to this run only, and still alerts, when the recipient address is unknown", async () => {
     const { useCase, problemRepo, emailService } = build({
       context: makeAlertContextRepo({ ...mockContext, recipientEmail: null }),
-      problemRepo: makeProblemRepo({ transitioned: true, customerWide: false }),
+      problemRepo: makeProblemRepo({ transitioned: true, customerWide: false, runsAffected: 1 }),
     });
     await useCase.execute({ externalMessageId: "re_abc" });
 
@@ -118,6 +118,17 @@ describe("HandleEmailBouncedUseCase", () => {
     expect(emailService.send.mock.calls[0][0].html).not.toContain("Amount due");
   });
 
+  it("never claims a stop that did not happen: says follow-ups were already stopped or paused", async () => {
+    const { useCase, emailService } = build({
+      problemRepo: makeProblemRepo({ transitioned: true, customerWide: false, runsAffected: 0 }),
+    });
+    await useCase.execute({ externalMessageId: "re_abc" });
+
+    const html = emailService.send.mock.calls[0][0].html;
+    expect(html).toContain("Follow-ups were already stopped or paused for this invoice.");
+    expect(html).not.toContain("are stopped");
+  });
+
   it("skips silently when message is not found", async () => {
     const { useCase, problemRepo, emailService } = build({ message: makeMessageRepo(null) });
     await expect(useCase.execute({ externalMessageId: "re_unknown" })).resolves.not.toThrow();
@@ -127,7 +138,7 @@ describe("HandleEmailBouncedUseCase", () => {
 
   it("does nothing more on a retried batch (already bounced/complained/failed)", async () => {
     const { useCase, emailService } = build({
-      problemRepo: makeProblemRepo({ transitioned: false, customerWide: false }),
+      problemRepo: makeProblemRepo({ transitioned: false, customerWide: false, runsAffected: 0 }),
     });
     await useCase.execute({ externalMessageId: "re_abc" });
     expect(emailService.send).not.toHaveBeenCalled();

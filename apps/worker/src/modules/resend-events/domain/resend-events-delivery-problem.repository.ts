@@ -10,7 +10,7 @@ export interface RecordDeliveryProblemInput {
    * case-insensitive). Null for owner-alert messages and failed sends.
    */
   customer: { customerId: string; contactEmail: string } | null;
-  /** The message's own run: the fallback when no customer-wide stop applied. Null to leave runs alone. */
+  /** The message's own run, always stopped or paused too (a no-op if already done). Null to leave runs alone. */
   runId: string | null;
   runAction: "stop" | "pause";
   reason: string;
@@ -21,6 +21,8 @@ export interface DeliveryProblemOutcome {
   transitioned: boolean;
   /** True when the customer-wide stop hit at least one run. */
   customerWide: boolean;
+  /** How many runs actually changed (customer-wide plus the message's own run). 0 = nothing was left to stop or pause. */
+  runsAffected: number;
 }
 
 export interface ResendEventsDeliveryProblemRepository {

@@ -29,12 +29,12 @@ export class PrismaResendEventsDeliveryProblemRepository
         where: { id: messageId, businessId, status: { notIn: TERMINAL_STATUSES } },
         data: { status: problem },
       });
-      if (moved.count === 0) return { transitioned: false, customerWide: false };
+      if (moved.count === 0) return { transitioned: false, customerWide: false, runsAffected: 0 };
 
-      let customerWide = false;
+      let customerStopped = 0;
       if (customer) {
         // Raw SQL so the address compare can trim and lower-case both sides.
-        const stopped = await tx.$executeRaw`
+        customerStopped = await tx.$executeRaw`
           UPDATE sequence_runs r
           SET status = 'stopped', stopped_reason = ${reason}, completed_at = NOW(), updated_at = NOW()
           FROM invoices i
@@ -45,29 +45,31 @@ export class PrismaResendEventsDeliveryProblemRepository
             AND r.status IN ('active', 'paused')
             AND lower(trim(c.contact_email)) = lower(trim(${customer.contactEmail}))
         `;
-        customerWide = stopped > 0;
       }
 
-      if (!customerWide && runId) {
+      // Always apply the message's own run too (a no-op when the customer-wide
+      // stop already took it). This covers an invoice moved to another customer.
+      let ownRunChanged = 0;
+      if (runId) {
         // Live runs only: a run that already completed or stopped keeps its outcome.
-        if (runAction === "stop") {
-          await tx.sequenceRun.updateMany({
-            where: { id: runId, status: { in: LIVE_RUN_STATUSES }, invoice: { businessId } },
-            data: { status: "stopped", stoppedReason: reason, completedAt: new Date() },
-          });
-        } else {
-          await tx.sequenceRun.updateMany({
-            where: {
-              id: runId,
-              status: SEQUENCE_RUN_STATUSES.ACTIVE,
-              invoice: { businessId },
-            },
-            data: { status: "paused", pausedReason: reason },
-          });
-        }
+        const result =
+          runAction === "stop"
+            ? await tx.sequenceRun.updateMany({
+                where: { id: runId, status: { in: LIVE_RUN_STATUSES }, invoice: { businessId } },
+                data: { status: "stopped", stoppedReason: reason, completedAt: new Date() },
+              })
+            : await tx.sequenceRun.updateMany({
+                where: { id: runId, status: SEQUENCE_RUN_STATUSES.ACTIVE, invoice: { businessId } },
+                data: { status: "paused", pausedReason: reason },
+              });
+        ownRunChanged = result.count;
       }
 
-      return { transitioned: true, customerWide };
+      return {
+        transitioned: true,
+        customerWide: customerStopped > 0,
+        runsAffected: customerStopped + ownRunChanged,
+      };
     });
   }
 }

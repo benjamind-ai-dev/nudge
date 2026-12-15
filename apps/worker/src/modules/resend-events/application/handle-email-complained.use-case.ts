@@ -116,7 +116,9 @@ export class HandleEmailComplainedUseCase {
               "Your customer marked a follow-up email as spam. " +
                 (outcome.customerWide
                   ? "Follow-ups for this customer are stopped and will not restart on their own. This includes any follow-ups you had paused."
-                  : "Follow-ups for this invoice are stopped and will not restart on their own."),
+                  : outcome.runsAffected > 0
+                    ? "Follow-ups for this invoice are stopped and will not restart on their own."
+                    : "Follow-ups were already stopped or paused for this invoice."),
               "You may want to reach out through a different channel, such as a phone call.",
             ],
             details: context,

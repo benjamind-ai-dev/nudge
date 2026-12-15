@@ -115,7 +115,9 @@ export class HandleEmailBouncedUseCase {
               "Your follow-up email bounced, so it never reached your customer. " +
                 (outcome.customerWide
                   ? "Follow-ups for this customer are stopped. This includes any follow-ups you had paused."
-                  : "Follow-ups for this invoice are stopped."),
+                  : outcome.runsAffected > 0
+                    ? "Follow-ups for this invoice are stopped."
+                    : "Follow-ups were already stopped or paused for this invoice."),
               "Fix their email address in QuickBooks or Xero, then restart follow-ups from Nudge.",
             ],
             details: context,
