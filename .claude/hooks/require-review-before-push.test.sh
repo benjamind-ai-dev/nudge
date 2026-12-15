@@ -36,7 +36,10 @@ g "$TMP" config user.name "test"
 g "$TMP" remote add origin "$REMOTE"
 commit "$TMP" one
 g "$TMP" tag before-guard
-cp -R "$ROOT/.githooks" "$TMP/.githooks"
+# Only pre-push: this suite tests the push guard, and the pre-commit security
+# review would call claude -p on every test commit (tested in scripts/security-review.test.mjs).
+mkdir "$TMP/.githooks"
+cp "$ROOT/.githooks/pre-push" "$TMP/.githooks/pre-push"
 g "$TMP" add .githooks; g "$TMP" commit -q -m hooks
 g "$TMP" config core.hooksPath .githooks
 g "$TMP" checkout -q -b other; commit "$TMP" other; g "$TMP" checkout -q main

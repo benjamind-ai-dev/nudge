@@ -1,0 +1,15 @@
+#!/bin/bash
+# git pre-commit hook: security review of the staged changes for Claude's
+# commits (secrets, PII, tenant scoping, injection, auth, response leaks).
+#
+# Git runs it with the index final, in the repository (or worktree) that is
+# committing, however the commit command was written. Commits by a person
+# (no CLAUDECODE=1) pass.
+#
+# Installed by `pnpm install` (prepare: git config core.hooksPath .githooks).
+# Logic and tests: scripts/security-review.mjs, pnpm test:security-review
+
+[ "${CLAUDECODE:-}" = "1" ] || exit 0
+
+top="$(git rev-parse --show-toplevel)" || exit 1
+exec node "$top/scripts/security-review.mjs"
