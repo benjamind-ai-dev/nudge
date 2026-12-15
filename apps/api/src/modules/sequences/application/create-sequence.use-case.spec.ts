@@ -143,24 +143,32 @@ describe("CreateSequenceUseCase", () => {
   });
 
   it("rejects with SequenceLimitReachedError when business is at its plan sequence cap", async () => {
-    const repo = createMockRepo({ countByBusiness: jest.fn().mockResolvedValue(10) });
+    const repo = createMockRepo({ countByBusiness: jest.fn().mockResolvedValue(3) });
     const tierRepo = createMockTierRepo();
-    // growth cap = 10
-    const useCase = new CreateSequenceUseCase(repo, tierRepo, makeEntitlements());
-
-    await expect(useCase.execute("biz-1", { name: "Eleventh", steps: [mkStep(1)] })).rejects.toThrow(SequenceLimitReachedError);
-  });
-
-  it("enforces the starter cap (2 sequences per business)", async () => {
-    const repo = createMockRepo({ countByBusiness: jest.fn().mockResolvedValue(2) });
-    const tierRepo = createMockTierRepo();
+    // The cap mechanism stays for a future plan with a limit.
     const entitlements = makeEntitlements({
-      limitsForBusiness: jest.fn().mockResolvedValue(PLAN_LIMITS.starter),
+      limitsForBusiness: jest
+        .fn()
+        .mockResolvedValue({ ...PLAN_LIMITS.starter, maxSequencesPerBusiness: 3 }),
     });
     const useCase = new CreateSequenceUseCase(repo, tierRepo, entitlements);
 
-    await expect(useCase.execute("biz-1", { name: "Third" })).rejects.toThrow(SequenceLimitReachedError);
+    await expect(useCase.execute("biz-1", { name: "Fourth", steps: [mkStep(1)] })).rejects.toThrow(SequenceLimitReachedError);
   });
+
+  it.each(["starter", "growth", "agency"] as const)(
+    "lets a %s business create follow-ups beyond the old caps",
+    async (plan) => {
+      const repo = createMockRepo({ countByBusiness: jest.fn().mockResolvedValue(50) });
+      const tierRepo = createMockTierRepo();
+      const entitlements = makeEntitlements({
+        limitsForBusiness: jest.fn().mockResolvedValue(PLAN_LIMITS[plan]),
+      });
+      const useCase = new CreateSequenceUseCase(repo, tierRepo, entitlements);
+
+      await expect(useCase.execute("biz-1", { name: "Fifty-first" })).resolves.toBeDefined();
+    },
+  );
 
   it("rejects with StepLimitReachedError when more than 10 steps are provided", async () => {
     const repo = createMockRepo();

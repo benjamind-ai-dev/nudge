@@ -19,22 +19,25 @@ export interface PlanLimits {
   maxBusinesses: number;
 }
 
+/** Owner decision 2026-12-15: follow-ups are unlimited on every plan for launch. */
+const UNLIMITED = Number.MAX_SAFE_INTEGER;
+
 export const PLAN_LIMITS: Record<BillingPlan, PlanLimits> = {
   starter: {
     maxSeats: 1,
-    maxSequencesPerBusiness: 2,
+    maxSequencesPerBusiness: UNLIMITED,
     sms: false,
     maxBusinesses: 1,
   },
   growth: {
     maxSeats: 5,
-    maxSequencesPerBusiness: 10,
+    maxSequencesPerBusiness: UNLIMITED,
     sms: true,
     maxBusinesses: 1,
   },
   agency: {
     maxSeats: 15,
-    maxSequencesPerBusiness: Number.MAX_SAFE_INTEGER,
+    maxSequencesPerBusiness: UNLIMITED,
     sms: true,
     maxBusinesses: 5,
   },
