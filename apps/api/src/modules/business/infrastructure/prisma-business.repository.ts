@@ -18,11 +18,13 @@ const BUSINESS_WITH_CONNECTIONS_SELECT = {
   emailSignature: true,
   timezone: true,
   isActive: true,
-  lastSyncAt: true,
   connections: {
     select: {
       provider: true,
       status: true,
+      // Written by the worker after every finished sync. (businesses.last_sync_at
+      // is a legacy column nothing writes.)
+      lastSyncedAt: true,
     },
   },
   _count: {
@@ -51,8 +53,7 @@ function toBusinessWithConnections(row: {
   emailSignature: string | null;
   timezone: string;
   isActive: boolean;
-  lastSyncAt: Date | null;
-  connections: { provider: string; status: string }[];
+  connections: { provider: string; status: string; lastSyncedAt: Date | null }[];
   _count: { customers: number; invoices: number };
 }): BusinessWithConnections {
   return {
@@ -69,7 +70,7 @@ function toBusinessWithConnections(row: {
     connections: row.connections.map((c) => ({
       provider: c.provider,
       status: c.status,
-      lastSyncAt: row.lastSyncAt,
+      lastSyncAt: c.lastSyncedAt,
     })),
   };
 }
