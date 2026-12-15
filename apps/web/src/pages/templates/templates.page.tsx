@@ -3,12 +3,14 @@ import { Button } from "@/components/ui/button";
 import { useTemplatesViewModel } from "./templates.view-model";
 import { TemplateList } from "../../components/templates/template-list";
 import { DeleteTemplateDialog } from "../../components/templates/delete-template-dialog";
+import { FollowUpsTabs } from "../../components/follow-ups-tabs";
 
 export function TemplatesPage() {
   const vm = useTemplatesViewModel();
 
   return (
     <div className="mx-auto w-full max-w-[1440px] space-y-6 px-6 py-6 lg:px-10">
+      <FollowUpsTabs />
       <div className="flex items-end justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">Templates</h1>

@@ -1,94 +1,140 @@
-@import url("https://fonts.googleapis.com/css2?family=Sora:wght@300;400;500;600;700&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap");
 @import "tailwindcss";
 
 /* ---------------------------------------------------------------------------
-   Design system — "Clean Bright" (light) + "Midnight" (dark).
-   shadcn/ui reads CSS variables; .dark on <html> switches to the dark palette.
+   Design system — calm, warm off-white (light) + warm near-black (dark).
+   Source of truth: .superpowers/prototype/home/test/style.css.
+   shadcn/ui reads the standard variables; the extra ones (sidebar, tags, bar,
+   money) carry the redesign. .dark on <html> switches palettes.
    The @theme inline block maps variables onto Tailwind utilities.
 --------------------------------------------------------------------------- */
 
-/* Light theme — "Clean Bright" */
 :root {
   color-scheme: light;
-  --radius: 0.625rem; /* 10px */
+  --radius: 0.625rem; /* 10px panels; buttons/inputs use radius-md (8px) */
 
-  --background: #f8fafc;
-  --foreground: #0f172a;
+  --background: #f8f8f6;
+  --foreground: #23262b;
 
-  --card: #ffffff;
-  --card-foreground: #0f172a;
-  --popover: #ffffff;
-  --popover-foreground: #0f172a;
+  --card: #fdfdfc;
+  --card-foreground: #23262b;
+  --popover: #fdfdfc;
+  --popover-foreground: #23262b;
 
-  --primary: #4f46e5; /* indigo-600 — pops on light */
+  /* Accent: quiet slate blue. Solid only for the final confirm. */
+  --primary: #3f5f7f;
   --primary-foreground: #ffffff;
 
-  --secondary: #f1f5f9;
-  --secondary-foreground: #0f172a;
+  --secondary: #efefec;
+  --secondary-foreground: #23262b;
 
-  --muted: #f1f5f9;
-  --muted-foreground: #64748b;
+  --muted: #efefec;
+  --muted-foreground: #7c818a;
+  --faint: #a6abb1;
 
-  --accent: #eef2ff; /* indigo-50 */
-  --accent-foreground: #4338ca; /* indigo-700 */
+  /* Soft tint used by buttons, hovers, active tabs. */
+  --accent: #e7edf3;
+  --accent-foreground: #3f5f7f;
+  --accent-line: #bccbda;
 
-  --destructive: #dc2626; /* red-600 — readable on light */
+  /* Red only for money owed and problems. */
+  --destructive: #a8483d;
   --destructive-foreground: #ffffff;
+  --money: #a8483d;
 
-  --success: #059669; /* emerald-600 */
+  --success: #4f7a62;
   --success-foreground: #ffffff;
 
-  --border: #e2e8f0;
-  --input: #e2e8f0;
-  --ring: #6366f1; /* indigo-500 focus */
+  --border: #e6e5e1;
+  --input: #e6e5e1;
+  --ring: #bccbda;
+  --selected: #f3f2ef;
+  --field: #ffffff;
 
-  /* Accent gradient + glow for buttons / hero. */
-  --accent-gradient: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
-  --glow-primary: 0 0 0 1px rgba(79, 70, 229, 0.3), 0 8px 24px -6px rgba(79, 70, 229, 0.35);
+  --sidebar: #edf0f3;
+  --sidebar-foreground: #5b6673;
+  --sidebar-active: #dfe5ec;
+  --sidebar-active-foreground: #1e2833;
+  --sidebar-border: #dde2e8;
+  --logo-mark: #4a6a8a;
+
+  /* Status tags (mono, uppercase, soft tint). */
+  --tag-info-bg: #e7edf3;
+  --tag-info: #3f5f7f;
+  --tag-problem-bg: #f6e6e3;
+  --tag-problem: #954238;
+  --tag-neutral-bg: #ecebe8;
+  --tag-neutral: #5f646b;
+
+  /* "Owed to you" bar: following up / overdue not followed up / not due. */
+  --bar-following: #7f98b2;
+  --bar-overdue: #c98c84;
+  --bar-not-due: #dcdcd7;
 }
 
-/* Dark theme — "Midnight" (softer bg so cards clearly raise) */
 .dark {
   color-scheme: dark;
 
-  --background: #0e1119; /* deep navy, not pure black */
-  --foreground: #e7e9ee;
+  --background: #151514;
+  --foreground: #e6e4df;
 
-  --card: #171c28; /* visibly lighter than bg */
-  --card-foreground: #e7e9ee;
-  --popover: #171c28;
-  --popover-foreground: #e7e9ee;
+  --card: #1b1b1a;
+  --card-foreground: #e6e4df;
+  --popover: #1b1b1a;
+  --popover-foreground: #e6e4df;
 
-  --primary: #6366f1; /* indigo-500 — pops on dark */
-  --primary-foreground: #ffffff;
+  --primary: #a9bfd4;
+  --primary-foreground: #151514;
 
-  --secondary: #1c2230;
-  --secondary-foreground: #e7e9ee;
+  --secondary: #262624;
+  --secondary-foreground: #e6e4df;
 
-  --muted: #161b26;
-  --muted-foreground: #94a0b8;
+  --muted: #262624;
+  --muted-foreground: #8f8c86;
+  --faint: #64625d;
 
-  --accent: #1f2535;
-  --accent-foreground: #c7d2fe; /* indigo-200 */
+  --accent: #26303a;
+  --accent-foreground: #a9bfd4;
+  --accent-line: #3a4a5a;
 
-  --destructive: #f87171; /* red-400 — readable on dark */
-  --destructive-foreground: #ffffff;
+  --destructive: #de8f84;
+  --destructive-foreground: #151514;
+  --money: #de8f84;
 
-  --success: #34d399; /* emerald-400 */
-  --success-foreground: #062a1e;
+  --success: #8fb59e;
+  --success-foreground: #151514;
 
-  --border: #262d3d;
-  --input: #2c3344;
-  --ring: #818cf8; /* indigo-400 focus glow */
+  --border: #2d2d2a;
+  --input: #2d2d2a;
+  --ring: #3a4a5a;
+  --selected: #222224;
+  --field: #1e1e1c;
 
-  /* Accent gradient + glow for buttons / hero. */
-  --accent-gradient: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
-  --glow-primary: 0 0 0 1px rgba(99, 102, 241, 0.35), 0 8px 24px -6px rgba(99, 102, 241, 0.45);
+  --sidebar: #1c1f23;
+  --sidebar-foreground: #9aa3ad;
+  --sidebar-active: #2a3038;
+  --sidebar-active-foreground: #ffffff;
+  --sidebar-border: #2a2f35;
+  --logo-mark: #a9bfd4;
+
+  --tag-info-bg: #232c36;
+  --tag-info: #a9bfd4;
+  --tag-problem-bg: #382623;
+  --tag-problem: #de8f84;
+  --tag-neutral-bg: #2a2a27;
+  --tag-neutral: #a6a39d;
+
+  --bar-following: #6d8399;
+  --bar-overdue: #b0776f;
+  --bar-not-due: #3a3a36;
 }
 
 @theme inline {
-  --font-sans: var(--font, "Sora"), ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Sora", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Manrope", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  /* Shell switches to top bar + bottom tabs at 820px and below. */
+  --breakpoint-shell: 821px;
 
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -107,15 +153,35 @@
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-faint: var(--faint);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
+  --color-accent-line: var(--accent-line);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-money: var(--money);
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-selected: var(--selected);
+  --color-field: var(--field);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-active: var(--sidebar-active);
+  --color-sidebar-active-foreground: var(--sidebar-active-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-logo-mark: var(--logo-mark);
+  --color-tag-info-bg: var(--tag-info-bg);
+  --color-tag-info: var(--tag-info);
+  --color-tag-problem-bg: var(--tag-problem-bg);
+  --color-tag-problem: var(--tag-problem);
+  --color-tag-neutral-bg: var(--tag-neutral-bg);
+  --color-tag-neutral: var(--tag-neutral);
+  --color-bar-following: var(--bar-following);
+  --color-bar-overdue: var(--bar-overdue);
+  --color-bar-not-due: var(--bar-not-due);
 }
 
 @layer base {
@@ -125,16 +191,18 @@
   body {
     background-color: var(--background);
     color: var(--foreground);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    /* No bold: only 400/500 are loaded, and the browser must not fake heavier
+       weights — font-semibold/bold render at 500. */
+    font-synthesis: none;
   }
 
-  /* Dark mode: subtle ambient indigo glow so the canvas isn't flat */
-  .dark body {
-    background-image: radial-gradient(
-      60rem 40rem at 12% -10%,
-      rgba(99, 102, 241, 0.07),
-      transparent 60%
-    );
-    background-attachment: fixed;
+  /* Numbers line up in columns wherever mono is used. */
+  .font-mono {
+    font-feature-settings: "tnum";
   }
 
   /* Every interactive control gets a pointer cursor (Tailwind preflight leaves
@@ -157,37 +225,12 @@
 }
 
 @layer components {
-  /* Reusable craft utilities — applied in components for the "dramatic" feel. */
-
-  /* Primary action: indigo→violet gradient + glow + press feedback. */
-  .btn-glow {
-    background-image: var(--accent-gradient);
-    box-shadow: var(--glow-primary);
-    transition:
-      box-shadow 150ms ease,
-      transform 100ms ease,
-      filter 150ms ease;
-  }
-  .btn-glow:hover {
-    filter: brightness(1.08);
-    box-shadow:
-      0 0 0 1px rgba(129, 140, 248, 0.5),
-      0 10px 30px -6px rgba(99, 102, 241, 0.6);
-  }
-  .btn-glow:active {
-    transform: translateY(1px) scale(0.99);
-  }
-
-  /* List/stat cards: subtle lift + accent border on hover. */
+  /* Cards: no lift, no shadow — only the outline warms on hover.
+     (Kept as a class until RD-01b restyles the dashboard cards that use it.) */
   .card-lift {
-    transition:
-      transform 150ms ease,
-      box-shadow 150ms ease,
-      border-color 150ms ease;
+    transition: border-color 150ms ease;
   }
   .card-lift:hover {
-    transform: translateY(-2px);
-    border-color: rgba(99, 102, 241, 0.4);
-    box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.6);
+    border-color: var(--accent-line);
   }
 }

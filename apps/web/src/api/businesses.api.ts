@@ -3,6 +3,8 @@ import { apiClient, type RequestOptions } from "./client";
 export interface BusinessConnection {
   provider: string;
   status: string;
+  /** When the business last finished a sync (ISO 8601 UTC); null before the first one. */
+  lastSyncAt: string | null;
 }
 
 export interface BusinessWithConnections {

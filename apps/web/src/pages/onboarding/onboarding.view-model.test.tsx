@@ -233,7 +233,7 @@ describe("useOnboardingViewModel", () => {
       mockBusinessesData = [
         {
           ...resumeBusiness,
-          connections: [{ provider: "quickbooks", status: "connected" }],
+          connections: [{ provider: "quickbooks", status: "connected", lastSyncAt: null }],
         },
       ];
       const { result } = renderHook(() => useOnboardingViewModel(), { wrapper });

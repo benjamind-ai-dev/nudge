@@ -1,26 +1,18 @@
-import { Menu } from "lucide-react";
-import { Button } from "./ui/button";
+import { Link } from "react-router";
+import { Avatar, Logo } from "./sidebar";
 
 interface TopbarProps {
-  onMenuClick?: () => void;
+  accountInitials: string;
 }
 
-/**
- * No full-width bar and no floating global actions — theme lives in Settings,
- * notifications aren't built yet. Only the mobile drawer trigger floats
- * top-left; on desktop the shell is chrome-free and pages start at the top.
- */
-export function Topbar({ onMenuClick }: TopbarProps) {
+/** Phone-width only (820px and below): logo left, avatar → Settings right. */
+export function Topbar({ accountInitials }: TopbarProps) {
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      aria-label="Open menu"
-      onClick={onMenuClick}
-      className="fixed left-3 top-3 z-40 lg:hidden"
-    >
-      <Menu className="h-5 w-5" />
-    </Button>
+    <header className="sticky top-0 z-10 flex items-center justify-between bg-sidebar px-[18px] py-3.5 shell:hidden">
+      <Logo />
+      <Link to="/settings" aria-label="Settings">
+        <Avatar initials={accountInitials} />
+      </Link>
+    </header>
   );
 }
