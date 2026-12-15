@@ -37,7 +37,7 @@ export function EmailPreview({
   hasPaymentLink,
 }: EmailPreviewProps) {
   return (
-    <div className="overflow-hidden rounded-[10px] border border-border bg-card shadow-[0_12px_36px_-12px_rgba(15,23,42,0.35)]">
+    <div className="overflow-hidden rounded-[7px] border border-border bg-card">
       <div className="border-b border-border px-[18px] py-[15px]">
         <div className="mb-[9px] text-[15px] font-semibold tracking-[-0.01em] text-foreground">
           {subject || "No subject"}
@@ -60,9 +60,9 @@ export function EmailPreview({
         {hasPaymentLink && (
           <a
             href={SAMPLE_DATA_PAYMENT_LINK}
-            className="my-[14px] inline-block rounded-[8px] bg-primary px-5 py-[11px] text-[13px] font-semibold text-primary-foreground no-underline"
+            className="my-[14px] inline-block rounded-[6px] bg-primary px-7 py-[13px] text-[14px] font-medium text-primary-foreground no-underline"
           >
-            Pay invoice →
+            Pay invoice
           </a>
         )}
         {signatureHtml && (

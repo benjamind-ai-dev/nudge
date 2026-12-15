@@ -77,4 +77,35 @@ describe("HandlebarsSummaryRenderer", () => {
     });
     expect(out.html).toContain("(new)");
   });
+
+  it("uses the new look: logo, mono numbers, red only on overdue amounts, no old navy", () => {
+    const out = renderer.render({
+      businessName: "Sandra's Bakery",
+      weekStartsAt: "2026-05-04",
+      aiParagraph: null,
+      metrics: baseMetrics,
+      dashboardUrl: "https://app.nudge.io/dashboard",
+    });
+    expect(out.html).toContain('nudge<span style="color:#4a6a8a;">_</span>');
+    expect(out.html).toContain("JetBrains Mono");
+    expect(out.html).toContain('bgcolor="#3f5f7f"');
+    expect(out.html).toContain('href="https://app.nudge.io/dashboard"');
+    expect(out.html.match(/#a8483d/g)).toHaveLength(1);
+    expect(out.html).not.toContain("#0d1b3d");
+  });
+
+  it("escapes business and customer names", () => {
+    const out = renderer.render({
+      businessName: "<b>Evil</b>",
+      weekStartsAt: "2026-05-04",
+      aiParagraph: null,
+      metrics: {
+        ...baseMetrics,
+        top5OverdueInvoices: [{ customerName: "<i>x</i>", amountCents: 100, daysOverdue: 1, currentSequenceStep: null }],
+      },
+      dashboardUrl: "https://app.nudge.io/dashboard",
+    });
+    expect(out.html).not.toContain("<b>Evil</b>");
+    expect(out.html).not.toContain("<i>x</i>");
+  });
 });
