@@ -2,7 +2,10 @@ import type { ConfigService } from "@nestjs/config";
 import type { Env } from "../../../common/config/env.schema";
 import type { MessageAlertContext, ResendEventsAlertContextRepository } from "../domain/resend-events-alert-context.repository";
 import type { MessageRecord, ResendEventsMessageRepository } from "../domain/resend-events-message.repository";
-import type { ResendEventsSequenceRunRepository } from "../domain/resend-events-sequence-run.repository";
+import type {
+  DeliveryProblemOutcome,
+  ResendEventsDeliveryProblemRepository,
+} from "../domain/resend-events-delivery-problem.repository";
 import type { ResendEventsBusinessRepository } from "../domain/resend-events-business.repository";
 import type { EmailService } from "../../message-send/domain/email.service";
 
@@ -11,6 +14,7 @@ export const mockMessage: MessageRecord = {
   businessId: "biz-uuid",
   sequenceRunId: "run-uuid",
   status: "sent",
+  isOwnerAlert: false,
   openedAt: null,
   clickedAt: null,
 };
@@ -21,7 +25,6 @@ export const mockContext: MessageAlertContext = {
   invoiceNumber: "INV-1042",
   amountDueCents: 123456,
   recipientEmail: "ap@globex.test",
-  businessAddresses: ["sender@acme.test", "sandra@example.com"],
 };
 
 export function makeMessageRepo(
@@ -38,12 +41,10 @@ export function makeMessageRepo(
   };
 }
 
-export function makeRunRepo(): jest.Mocked<ResendEventsSequenceRunRepository> {
-  return {
-    stopRun: jest.fn().mockResolvedValue(undefined),
-    stopActiveRunsForCustomer: jest.fn().mockResolvedValue(2),
-    pauseRun: jest.fn().mockResolvedValue(undefined),
-  };
+export function makeProblemRepo(
+  outcome: DeliveryProblemOutcome = { transitioned: true, customerWide: true },
+): jest.Mocked<ResendEventsDeliveryProblemRepository> {
+  return { record: jest.fn().mockResolvedValue(outcome) };
 }
 
 export function makeBusinessRepo(

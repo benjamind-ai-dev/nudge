@@ -25,9 +25,6 @@ export class PrismaResendEventsAlertContextRepository
         customerId: true,
         invoice: { select: { invoiceNumber: true, balanceDueCents: true } },
         customer: { select: { companyName: true, contactName: true } },
-        business: {
-          select: { senderEmail: true, account: { select: { email: true } } },
-        },
       },
     });
 
@@ -40,7 +37,6 @@ export class PrismaResendEventsAlertContextRepository
       invoiceNumber: row.invoice.invoiceNumber,
       amountDueCents: row.invoice.balanceDueCents,
       recipientEmail: row.recipientEmail,
-      businessAddresses: [row.business.senderEmail, row.business.account.email],
     };
   }
 }

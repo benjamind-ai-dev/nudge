@@ -18,7 +18,6 @@ describe("STOPPED_REASONS", () => {
       SUBSCRIPTION_CANCELLED: "subscription_cancelled",
       EMAIL_BOUNCED: "email_bounced",
       SPAM_COMPLAINT: "spam_complaint",
-      EMAIL_FAILED: "email_failed",
       REASSIGNED: "reassigned",
     });
   });
@@ -36,10 +35,9 @@ describe("STOPPED_REASONS", () => {
       "subscription_cancelled",
       "email_bounced",
       "spam_complaint",
-      "email_failed",
       "reassigned",
     ];
-    expect(values).toHaveLength(9);
+    expect(values).toHaveLength(8);
   });
 });
 
@@ -48,7 +46,6 @@ describe("NO_AUTO_RESTART_STOPPED_REASONS", () => {
     expect([...NO_AUTO_RESTART_STOPPED_REASONS].sort()).toEqual([
       "client_replied",
       "email_bounced",
-      "email_failed",
       "manual_stop",
       "spam_complaint",
     ]);
@@ -56,6 +53,10 @@ describe("NO_AUTO_RESTART_STOPPED_REASONS", () => {
 });
 
 describe("PAUSED_REASONS", () => {
+  it("EMAIL_FAILED equals email_failed", () => {
+    expect(PAUSED_REASONS.EMAIL_FAILED).toBe("email_failed");
+  });
+
   it("SEQUENCE_PAUSED equals sequence_paused", () => {
     expect(PAUSED_REASONS.SEQUENCE_PAUSED).toBe("sequence_paused");
   });

@@ -1,36 +1,50 @@
 import { HandleEmailFailedUseCase } from "./handle-email-failed.use-case";
 import {
-  mockContext,
+  mockMessage,
   makeAlertContextRepo,
   makeBusinessRepo,
   makeConfig,
   makeEmailService,
   makeMessageRepo,
-  makeRunRepo,
+  makeProblemRepo,
 } from "./owner-alert-test-helpers";
 
-function build(context = makeAlertContextRepo(), messageRepo = makeMessageRepo()) {
-  const runRepo = makeRunRepo();
+function build(opts: {
+  context?: ReturnType<typeof makeAlertContextRepo>;
+  problemRepo?: ReturnType<typeof makeProblemRepo>;
+  message?: ReturnType<typeof makeMessageRepo>;
+  business?: ReturnType<typeof makeBusinessRepo>;
+} = {}) {
+  const messageRepo = opts.message ?? makeMessageRepo();
+  const problemRepo = opts.problemRepo ?? makeProblemRepo();
   const emailService = makeEmailService();
   const useCase = new HandleEmailFailedUseCase(
     messageRepo,
-    runRepo,
-    makeBusinessRepo(),
+    problemRepo,
+    opts.business ?? makeBusinessRepo(),
     emailService,
-    context,
+    opts.context ?? makeAlertContextRepo(),
     makeConfig(),
   );
-  return { useCase, messageRepo, runRepo, emailService };
+  return { useCase, messageRepo, problemRepo, emailService };
 }
 
+const ownerAlertMessage = () => makeMessageRepo({ ...mockMessage, isOwnerAlert: true });
+
 describe("HandleEmailFailedUseCase", () => {
-  it("marks the message failed and stops only that message's own run with email_failed", async () => {
-    const { useCase, messageRepo, runRepo } = build();
+  it("marks the message failed and pauses only that message's own run with email_failed", async () => {
+    const { useCase, problemRepo } = build();
     await useCase.execute({ externalMessageId: "re_abc" });
 
-    expect(messageRepo.updateStatus).toHaveBeenCalledWith("msg-uuid", "biz-uuid", "failed");
-    expect(runRepo.stopRun).toHaveBeenCalledWith("run-uuid", "biz-uuid", "email_failed");
-    expect(runRepo.stopActiveRunsForCustomer).not.toHaveBeenCalled();
+    expect(problemRepo.record).toHaveBeenCalledWith({
+      messageId: "msg-uuid",
+      businessId: "biz-uuid",
+      problem: "failed",
+      customer: null,
+      runId: "run-uuid",
+      runAction: "pause",
+      reason: "email_failed",
+    });
   });
 
   it("sends one alert about this invoice, without blaming the address", async () => {
@@ -39,7 +53,6 @@ describe("HandleEmailFailedUseCase", () => {
 
     expect(emailService.send).toHaveBeenCalledTimes(1);
     const sent = emailService.send.mock.calls[0][0];
-    expect(sent.to).toBe("sandra@example.com");
     expect(sent.subject).toContain("Globex Ltd");
     expect(sent.html).toContain("This email wasn&#39;t sent.");
     expect(sent.html).toContain("Follow-ups for this invoice are paused until you restart them from Nudge.");
@@ -49,37 +62,38 @@ describe("HandleEmailFailedUseCase", () => {
     expect(sent.html).toContain('href="https://app.example.test/invoices"');
   });
 
-  it("does nothing more on a retried batch (status already failed)", async () => {
-    const { useCase, messageRepo, runRepo, emailService } = build();
-    messageRepo.updateStatus.mockResolvedValue(false);
-    await useCase.execute({ externalMessageId: "re_abc" });
-
-    expect(runRepo.stopRun).not.toHaveBeenCalled();
-    expect(emailService.send).not.toHaveBeenCalled();
-  });
-
-  it("leaves runs alone and sends no alert when the message went to the business", async () => {
-    const { useCase, runRepo, emailService } = build(
-      makeAlertContextRepo({ ...mockContext, recipientEmail: "Sender@acme.test" }),
-    );
-    await useCase.execute({ externalMessageId: "re_abc" });
-
-    expect(runRepo.stopRun).not.toHaveBeenCalled();
-    expect(emailService.send).not.toHaveBeenCalled();
-  });
-
-  it("skips silently, without alerting, when message is not found", async () => {
-    const { useCase, messageRepo, runRepo, emailService } = build(
-      makeAlertContextRepo(),
-      makeMessageRepo(null),
-    );
+  it("skips silently when message is not found", async () => {
+    const { useCase, problemRepo, emailService } = build({ message: makeMessageRepo(null) });
     await expect(useCase.execute({ externalMessageId: "re_unknown" })).resolves.not.toThrow();
-    expect(messageRepo.updateStatus).not.toHaveBeenCalled();
-    expect(runRepo.stopRun).not.toHaveBeenCalled();
+    expect(problemRepo.record).not.toHaveBeenCalled();
     expect(emailService.send).not.toHaveBeenCalled();
   });
 
-  it("still succeeds when the alert email fails to send", async () => {
+  it("does nothing more on a retried batch (already bounced/complained/failed)", async () => {
+    const { useCase, emailService } = build({
+      problemRepo: makeProblemRepo({ transitioned: false, customerWide: false }),
+    });
+    await useCase.execute({ externalMessageId: "re_abc" });
+    expect(emailService.send).not.toHaveBeenCalled();
+  });
+
+  it("marks an owner-alert message but touches no runs and sends no alert", async () => {
+    const { useCase, problemRepo, emailService } = build({ message: ownerAlertMessage() });
+    await useCase.execute({ externalMessageId: "re_abc" });
+
+    expect(problemRepo.record).toHaveBeenCalledWith(
+      expect.objectContaining({ customer: null, runId: null }),
+    );
+    expect(emailService.send).not.toHaveBeenCalled();
+  });
+
+  it("does not send an alert when the business has no entitled owner", async () => {
+    const { useCase, emailService } = build({ business: makeBusinessRepo(null) });
+    await useCase.execute({ externalMessageId: "re_abc" });
+    expect(emailService.send).not.toHaveBeenCalled();
+  });
+
+  it("continues when the alert email fails to send", async () => {
     const { useCase, emailService } = build();
     emailService.send.mockRejectedValue(new Error("resend down"));
     await expect(useCase.execute({ externalMessageId: "re_abc" })).resolves.not.toThrow();

@@ -12,6 +12,8 @@ export interface MessageRecord {
   businessId: string;
   sequenceRunId: string | null;
   status: MessageStatus;
+  /** Recorded at send time: the message went to the business owner, not the customer. */
+  isOwnerAlert: boolean;
   openedAt: Date | null;
   clickedAt: Date | null;
 }
@@ -39,9 +41,10 @@ export interface ResendEventsMessageRepository {
   findReplyTarget(messageId: string): Promise<ReplyTarget | null>;
   findByExternalId(externalMessageId: string): Promise<MessageRecord | null>;
   /**
-   * Sets the status. Resolves true when the status actually changed, false when
-   * the message already had it (a retried webhook batch) so callers can act
-   * once. Throws when the message does not exist for this business.
+   * Sets the status. A message never leaves bounced / complained / failed, so a
+   * late "delivered" cannot overwrite them. Resolves true when the status
+   * actually changed, false when it was already set or terminal. Throws when
+   * the message does not exist for this business.
    */
   updateStatus(id: string, businessId: string, status: MessageStatus): Promise<boolean>;
   /**

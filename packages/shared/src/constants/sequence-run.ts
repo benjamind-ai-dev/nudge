@@ -6,7 +6,6 @@ export const STOPPED_REASONS = {
   SUBSCRIPTION_CANCELLED: "subscription_cancelled",
   EMAIL_BOUNCED: "email_bounced",
   SPAM_COMPLAINT: "spam_complaint",
-  EMAIL_FAILED: "email_failed",
   REASSIGNED: "reassigned",
 } as const;
 
@@ -24,13 +23,14 @@ export const NO_AUTO_RESTART_STOPPED_REASONS: readonly StoppedReason[] = [
   STOPPED_REASONS.MANUALLY_STOPPED,
   STOPPED_REASONS.EMAIL_BOUNCED,
   STOPPED_REASONS.SPAM_COMPLAINT,
-  STOPPED_REASONS.EMAIL_FAILED,
 ];
 
 export const PAUSED_REASONS = {
   SPAM_COMPLAINT: "spam_complaint",
   MANUAL_PAUSE: "manual_pause",
   SEQUENCE_PAUSED: "sequence_paused",
+  /** A send failed; the owner restarts the run from Nudge. Paused runs already block re-enrollment. */
+  EMAIL_FAILED: "email_failed",
 } as const;
 
 export type PausedReason =

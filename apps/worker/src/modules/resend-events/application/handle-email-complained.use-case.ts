@@ -8,9 +8,9 @@ import {
   RESEND_EVENTS_MESSAGE_REPOSITORY,
 } from "../domain/resend-events-message.repository";
 import {
-  type ResendEventsSequenceRunRepository,
-  RESEND_EVENTS_SEQUENCE_RUN_REPOSITORY,
-} from "../domain/resend-events-sequence-run.repository";
+  type ResendEventsDeliveryProblemRepository,
+  RESEND_EVENTS_DELIVERY_PROBLEM_REPOSITORY,
+} from "../domain/resend-events-delivery-problem.repository";
 import {
   type ResendEventsBusinessRepository,
   RESEND_EVENTS_BUSINESS_REPOSITORY,
@@ -18,7 +18,6 @@ import {
 import {
   type ResendEventsAlertContextRepository,
   RESEND_EVENTS_ALERT_CONTEXT_REPOSITORY,
-  wentToBusinessOwner,
 } from "../domain/resend-events-alert-context.repository";
 import {
   type EmailService,
@@ -38,8 +37,8 @@ export class HandleEmailComplainedUseCase {
   constructor(
     @Inject(RESEND_EVENTS_MESSAGE_REPOSITORY)
     private readonly messageRepo: ResendEventsMessageRepository,
-    @Inject(RESEND_EVENTS_SEQUENCE_RUN_REPOSITORY)
-    private readonly runRepo: ResendEventsSequenceRunRepository,
+    @Inject(RESEND_EVENTS_DELIVERY_PROBLEM_REPOSITORY)
+    private readonly problemRepo: ResendEventsDeliveryProblemRepository,
     @Inject(RESEND_EVENTS_BUSINESS_REPOSITORY)
     private readonly businessRepo: ResendEventsBusinessRepository,
     @Inject(EMAIL_SERVICE)
@@ -60,38 +59,52 @@ export class HandleEmailComplainedUseCase {
       return;
     }
 
-    // Retried webhook batch: the status is already set and everything below already ran.
-    const transitioned = await this.messageRepo.updateStatus(message.id, message.businessId, "complained");
-    if (!transitioned) return;
-
-    const context = await this.alertContextRepo.findForMessage(message.id, message.businessId);
-
-    if (context && wentToBusinessOwner(context)) {
-      this.logger.log({
-        msg: "Spam complaint on an owner-alert message — customer runs untouched, no alert",
+    // Recorded at send time: this message went to the business owner, not the
+    // customer. Mark its status and leave every run alone; no alert.
+    if (message.isOwnerAlert) {
+      const outcome = await this.problemRepo.record({
         messageId: message.id,
         businessId: message.businessId,
+        problem: "complained",
+        customer: null,
+        runId: null,
+        runAction: "stop",
+        reason: STOPPED_REASONS.SPAM_COMPLAINT,
       });
+      if (outcome.transitioned) {
+        this.logger.log({
+          msg: "Spam complaint on an owner-alert message — runs untouched, no alert",
+          messageId: message.id,
+          businessId: message.businessId,
+        });
+      }
       return;
     }
+
+    const context = await this.alertContextRepo.findForMessage(message.id, message.businessId);
 
     // Stopped, not paused: a complaint needs a human and must not count as
     // "being followed up". Customer-wide while the address is still theirs;
     // otherwise (address changed or unknown) only this run.
-    const customerWide = context?.recipientEmail
-      ? (await this.runRepo.stopActiveRunsForCustomer(
-          message.businessId,
-          context.customerId,
-          context.recipientEmail,
-          STOPPED_REASONS.SPAM_COMPLAINT,
-        )) > 0
-      : false;
-    if (!customerWide && message.sequenceRunId) {
-      await this.runRepo.stopRun(message.sequenceRunId, message.businessId, STOPPED_REASONS.SPAM_COMPLAINT);
-    }
+    // One transaction: the status change and the run stop/pause commit together.
+    // A retried batch finds the status already set and does nothing more.
+    const outcome = await this.problemRepo.record({
+      messageId: message.id,
+      businessId: message.businessId,
+      problem: "complained",
+      customer: context?.recipientEmail
+        ? { customerId: context.customerId, contactEmail: context.recipientEmail }
+        : null,
+      runId: message.sequenceRunId,
+      runAction: "stop",
+      reason: STOPPED_REASONS.SPAM_COMPLAINT,
+    });
+    if (!outcome.transitioned) return;
 
     const business = context ? await this.businessRepo.findWithOwner(message.businessId) : null;
 
+    // The alert goes out after the commit. A crash between the two loses the
+    // alert but never the stop; the failure is logged below.
     if (business && context) {
       try {
         await this.emailService.send({
@@ -100,9 +113,10 @@ export class HandleEmailComplainedUseCase {
           subject: `Action needed: ${context.customerName} marked your email as spam`,
           html: renderOwnerAlertEmail({
             paragraphs: [
-              customerWide
-                ? "Your customer marked a follow-up email as spam. Follow-ups for this customer are stopped and will not restart on their own."
-                : "Your customer marked a follow-up email as spam. Follow-ups for this invoice are stopped and will not restart on their own.",
+              "Your customer marked a follow-up email as spam. " +
+                (outcome.customerWide
+                  ? "Follow-ups for this customer are stopped and will not restart on their own. This includes any follow-ups you had paused."
+                  : "Follow-ups for this invoice are stopped and will not restart on their own."),
               "You may want to reach out through a different channel, such as a phone call.",
             ],
             details: context,
