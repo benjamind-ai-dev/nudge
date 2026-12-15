@@ -2,6 +2,7 @@ export interface ActiveRunForCustomer {
   runId: string;
   businessId: string;
   companyName: string;
+  startedAt: Date;
 }
 
 export interface LatestSenderMessage {

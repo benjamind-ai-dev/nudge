@@ -44,6 +44,7 @@ export class PrismaResendEventsCustomerRepository
       },
       select: {
         id: true,
+        startedAt: true,
         invoice: {
           select: {
             businessId: true,
@@ -57,6 +58,7 @@ export class PrismaResendEventsCustomerRepository
       runId: run.id,
       businessId: run.invoice.businessId,
       companyName: run.invoice.customer.companyName,
+      startedAt: run.startedAt,
     }));
   }
 
@@ -68,6 +70,7 @@ export class PrismaResendEventsCustomerRepository
       where: { status: "active", invoice: { businessId, customerId } },
       select: {
         id: true,
+        startedAt: true,
         invoice: { select: { customer: { select: { companyName: true } } } },
       },
     });
@@ -76,6 +79,7 @@ export class PrismaResendEventsCustomerRepository
       runId: run.id,
       businessId,
       companyName: run.invoice.customer.companyName,
+      startedAt: run.startedAt,
     }));
   }
 }

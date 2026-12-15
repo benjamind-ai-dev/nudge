@@ -72,6 +72,13 @@ export class PrismaInboundReplyRepository implements InboundReplyRepository {
     return result.count === 1;
   }
 
+  async releaseAlert(emailId: string, businessId: string): Promise<void> {
+    await this.prisma.inboundReply.updateMany({
+      where: { emailId, businessId, alertSentAt: null },
+      data: { alertClaimedAt: null },
+    });
+  }
+
   async markAlertSent(emailId: string, businessId: string): Promise<void> {
     await this.prisma.inboundReply.updateMany({
       where: { emailId, businessId, alertSentAt: null },

@@ -41,6 +41,8 @@ export interface InboundReplyRepository {
    * alert is already sent or someone else holds a fresh claim.
    */
   claimAlert(emailId: string, businessId: string): Promise<boolean>;
+  /** Gives the claim back after a failed send so the next retry can try again. */
+  releaseAlert(emailId: string, businessId: string): Promise<void>;
   markAlertSent(emailId: string, businessId: string): Promise<void>;
 }
 

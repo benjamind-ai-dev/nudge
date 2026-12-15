@@ -1,4 +1,4 @@
-import { HandleEmailReceivedUseCase } from "./handle-email-received.use-case";
+import { HandleEmailReceivedUseCase, ReplyAlertClaimBusyError } from "./handle-email-received.use-case";
 import type {
   LatestSenderMessage,
   ResendEventsCustomerRepository,
@@ -39,7 +39,7 @@ function input(overrides: Record<string, unknown> = {}) {
 }
 
 function makeDeps(overrides: {
-  runs?: Array<{ runId: string; businessId: string; companyName: string }>;
+  runs?: Array<{ runId: string; businessId: string; companyName: string; startedAt?: Date }>;
   customerRuns?: Array<{ runId: string; businessId: string; companyName: string }>;
   sentMessage?: { id: string; businessId: string } | null;
   replyTarget?: ReplyTarget | null;
@@ -108,6 +108,7 @@ function makeDeps(overrides: {
       ),
     commit: jest.fn().mockResolvedValue(overrides.commitOutcome ?? "committed"),
     claimAlert: jest.fn().mockResolvedValue(true),
+    releaseAlert: jest.fn().mockResolvedValue(undefined),
     markAlertSent: jest.fn().mockResolvedValue(undefined),
   };
   const emailService: jest.Mocked<EmailService> = {
@@ -290,17 +291,37 @@ describe("HandleEmailReceivedUseCase", () => {
       expect(deps.customerRepo.findLatestSenderForRecipient).toHaveBeenCalledWith("john@midwest.example.com");
       expect(deps.inboundRepo.commit).toHaveBeenCalledWith(
         expect.objectContaining({
-          entries: [{ businessId: "biz-9", companyName: "Old Client", messageIds: ["msg-old"], runIds: [] }],
+          entries: [{ businessId: "biz-9", companyName: "Old Client", messageIds: [], runIds: [] }],
         }),
       );
       expect(deps.emailService.send).toHaveBeenCalledTimes(1);
       expect(deps.emailService.send.mock.calls[0][0].html).not.toContain("has been stopped");
     });
 
+    it("never falls back to another business: active-run businesses that did not email the sender, latest-started run wins", async () => {
+      const deps = makeDeps({
+        runs: [
+          { runId: "run-1", businessId: "biz-1", companyName: "First", startedAt: new Date("2026-01-01") },
+          { runId: "run-2", businessId: "biz-2", companyName: "Second", startedAt: new Date("2026-03-01") },
+        ],
+        latestAmongActive: null,
+        // Some other business did email this address, but it has no active runs: must be ignored.
+        latestOverall: { messageId: "msg-other", businessId: "biz-9", companyName: "Other" },
+      });
+
+      await deps.uc.execute(input());
+
+      expect(deps.inboundRepo.commit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          entries: [{ businessId: "biz-2", companyName: "Second", messageIds: ["msg-1"], runIds: ["run-2"] }],
+        }),
+      );
+      expect(deps.customerRepo.findLatestSenderForRecipient).toHaveBeenCalledTimes(1);
+    });
+
     it("logs and does nothing when no business ever emailed the sender", async () => {
       const deps = makeDeps({
-        runs: [{ runId: "run-1", businessId: "biz-1", companyName: "First" }],
-        latestAmongActive: null,
+        runs: [],
         latestOverall: null,
       });
 
@@ -361,6 +382,8 @@ describe("HandleEmailReceivedUseCase", () => {
       await expect(first.uc.execute(input({ replyToMessageId: TAGGED_ID }))).rejects.toThrow("Failed to send reply alert");
       expect(first.inboundRepo.commit).toHaveBeenCalledTimes(1);
       expect(first.inboundRepo.markAlertSent).not.toHaveBeenCalled();
+      // The failed attempt hands its claim back so the retry can send.
+      expect(first.inboundRepo.releaseAlert).toHaveBeenCalledWith(EMAIL_ID, "biz-A");
 
       // Attempt 2 (BullMQ retry): the claim exists, the alert is not marked.
       const retry = makeDeps({
@@ -418,7 +441,7 @@ describe("HandleEmailReceivedUseCase", () => {
       const deps = makeDeps({ replyTarget: replyTarget() });
       deps.inboundRepo.claimAlert.mockResolvedValue(false);
 
-      await expect(deps.uc.execute(input({ replyToMessageId: TAGGED_ID }))).rejects.toThrow("Failed to send reply alert");
+      await expect(deps.uc.execute(input({ replyToMessageId: TAGGED_ID }))).rejects.toThrow(ReplyAlertClaimBusyError);
 
       expect(deps.emailService.send).not.toHaveBeenCalled();
       expect(deps.inboundRepo.markAlertSent).not.toHaveBeenCalled();

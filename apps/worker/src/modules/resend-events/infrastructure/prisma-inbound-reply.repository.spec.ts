@@ -239,6 +239,21 @@ describe("PrismaInboundReplyRepository (integration)", () => {
     });
   });
 
+  it("releaseAlert hands the claim back until the alert is sent, then does nothing", async () => {
+    const emailId = `re_${randomUUID()}`;
+    await repo.commit(commitInput(emailId, "x"));
+
+    expect(await repo.claimAlert(emailId, businessId)).toBe(true);
+    await repo.releaseAlert(emailId, businessId);
+    expect(await repo.claimAlert(emailId, businessId)).toBe(true);
+
+    await repo.markAlertSent(emailId, businessId);
+    await repo.releaseAlert(emailId, businessId);
+    const row = await prisma.inboundReply.findFirstOrThrow({ where: { emailId, businessId } });
+    expect(row.alertClaimedAt).not.toBeNull();
+    expect(row.alertSentAt).not.toBeNull();
+  });
+
   describe("latest sender lookup (customer repository)", () => {
     it("matches case-insensitively, and can be limited to given businesses", async () => {
       await prisma.message.update({

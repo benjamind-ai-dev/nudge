@@ -39,6 +39,14 @@ interface PendingAlert {
   sequenceStopped: boolean;
 }
 
+/** Another delivery is sending this alert; thrown so BullMQ retries and rechecks. */
+export class ReplyAlertClaimBusyError extends Error {
+  constructor(emailId: string) {
+    super(`Reply alert for inbound email ${emailId} is held by another delivery`);
+    this.name = "ReplyAlertClaimBusyError";
+  }
+}
+
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -184,33 +192,28 @@ export class HandleEmailReceivedUseCase {
   /**
    * No usable tag (emails sent before tagging): match by sender address, but
    * only within ONE business, so a reply is never written into another
-   * business's data. That is the most recent sender among businesses with
-   * active runs for this sender; with none active, the most recent sender
-   * overall (the reply is still recorded and the owner alerted, like the
-   * tagged path). Null from the repository means nobody ever emailed them.
+   * business's data. When businesses have active runs for this sender, it is
+   * the most recent sender among them, or, if none of them emailed this
+   * address, the one whose active run started last (never another business).
+   * With no active runs anywhere, the most recent sender overall: the reply is
+   * recorded and the owner alerted, but no message is overwritten. Null from
+   * the repository means nobody ever emailed them.
    */
   private async planUntaggedReply(input: HandleEmailReceivedInput): Promise<InboundReplyEntry[]> {
     const activeRuns = await this.customerRepo.findActiveRunsByContactEmail(input.fromEmail);
-    const candidates = [...new Set(activeRuns.map((run) => run.businessId))];
 
-    const sender =
-      (candidates.length > 0
-        ? await this.customerRepo.findLatestSenderForRecipient(input.fromEmail, candidates)
-        : null) ?? (await this.customerRepo.findLatestSenderForRecipient(input.fromEmail));
-    if (!sender) return [];
-
-    const businessId = sender.businessId;
-    const runs = activeRuns.filter((run) => run.businessId === businessId);
-    if (runs.length === 0) {
-      return [
-        {
-          businessId,
-          companyName: sender.companyName,
-          messageIds: [sender.messageId],
-          runIds: [],
-        },
-      ];
+    if (activeRuns.length === 0) {
+      const sender = await this.customerRepo.findLatestSenderForRecipient(input.fromEmail);
+      if (!sender) return [];
+      return [{ businessId: sender.businessId, companyName: sender.companyName, messageIds: [], runIds: [] }];
     }
+
+    const candidates = [...new Set(activeRuns.map((run) => run.businessId))];
+    const sender = await this.customerRepo.findLatestSenderForRecipient(input.fromEmail, candidates);
+    const businessId =
+      sender?.businessId ??
+      activeRuns.reduce((latest, run) => (run.startedAt > latest.startedAt ? run : latest)).businessId;
+    const runs = activeRuns.filter((run) => run.businessId === businessId);
 
     const entry: InboundReplyEntry = {
       businessId,
@@ -234,6 +237,7 @@ export class HandleEmailReceivedUseCase {
    */
   private async sendAlerts(input: HandleEmailReceivedInput, alerts: PendingAlert[]): Promise<void> {
     let failed = false;
+    let busy = false;
     for (const alert of alerts) {
       // Only one delivery may send; if another holds a fresh claim, retry
       // later: it is either sent by then or the claim has expired.
@@ -243,10 +247,17 @@ export class HandleEmailReceivedUseCase {
           event: "reply_alert_claim_busy",
           businessId: alert.businessId,
         });
-        failed = true;
+        busy = true;
         continue;
       }
-      if (await this.sendAlert(input, alert)) {
+      let sent = false;
+      try {
+        sent = await this.sendAlert(input, alert);
+      } finally {
+        // A failed attempt hands the claim back so the next retry really tries again.
+        if (!sent) await this.releaseClaim(input.emailId, alert.businessId);
+      }
+      if (sent) {
         try {
           await this.inboundRepo.markAlertSent(input.emailId, alert.businessId);
         } catch (err) {
@@ -263,6 +274,21 @@ export class HandleEmailReceivedUseCase {
       }
     }
     if (failed) throw new Error("Failed to send reply alert email");
+    if (busy) throw new ReplyAlertClaimBusyError(input.emailId);
+  }
+
+  private async releaseClaim(emailId: string, businessId: string): Promise<void> {
+    try {
+      await this.inboundRepo.releaseAlert(emailId, businessId);
+    } catch (err) {
+      // Worst case the claim expires on its own after 10 minutes.
+      this.logger.error({
+        msg: "Failed to release reply alert claim — it will expire on its own",
+        event: "reply_alert_release_failed",
+        error: err instanceof Error ? err.message : String(err),
+        businessId,
+      });
+    }
   }
 
   /** True when nothing is left to send (sent, or the business has no owner to tell). */
