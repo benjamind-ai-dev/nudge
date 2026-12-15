@@ -52,10 +52,14 @@ export function buildNavItems(pathname: string): ShellNavItem[] {
   }));
 }
 
-const PROVIDER_NAMES: Record<BusinessWithConnections["accountingProvider"], string> = {
+const PROVIDER_NAMES: Record<string, string> = {
   quickbooks: "QuickBooks",
   xero: "Xero",
 };
+
+function providerName(provider: string): string {
+  return PROVIDER_NAMES[provider] ?? provider;
+}
 
 function relativeAgo(then: Date, now: Date): string {
   const minutes = Math.floor((now.getTime() - then.getTime()) / 60_000);
@@ -73,9 +77,12 @@ export function describeSync(
   now: Date,
 ): SyncStatus | null {
   if (!business) return null;
-  const provider = PROVIDER_NAMES[business.accountingProvider] ?? business.accountingProvider;
   const connection = business.connections.find((c) => c.status === "connected");
-  if (!connection) return { text: `${provider} disconnected`, isProblem: true };
+  if (!connection) {
+    return { text: `${providerName(business.accountingProvider)} disconnected`, isProblem: true };
+  }
+  // Name the provider that's actually connected, not the one picked at signup.
+  const provider = providerName(connection.provider);
   if (!connection.lastSyncAt) {
     return { text: `${provider} · waiting for first sync`, isProblem: false };
   }
@@ -88,7 +95,7 @@ export function describeSync(
 export function initials(name: string): string {
   return name
     .split(/\s+/)
-    .map((p) => p[0])
+    .map((p) => Array.from(p)[0]) // whole characters, so an emoji isn't split
     .filter(Boolean)
     .slice(0, 2)
     .join("")
@@ -99,7 +106,9 @@ export function useAppLayoutViewModel() {
   const { pathname } = useLocation();
   const { user } = useUser();
   const { businessId } = useActiveBusinessId();
-  const { data: businesses } = useBusinesses();
+  // Re-read every 5 min so the sync age and connection state stay true while
+  // the app sits open (window-focus refetch is off app-wide).
+  const { data: businesses } = useBusinesses({ refetchIntervalMs: 5 * 60_000 });
   const now = useNow();
 
   const business = businesses?.find((b) => b.id === businessId);

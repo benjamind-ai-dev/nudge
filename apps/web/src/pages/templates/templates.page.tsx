@@ -13,7 +13,7 @@ export function TemplatesPage() {
       <FollowUpsTabs />
       <div className="flex items-end justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">Templates</h1>
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">Emails</h1>
           <p className="mt-1 text-sm text-muted-foreground">Reusable emails for your follow-ups.</p>
         </div>
         <div className="flex gap-2">

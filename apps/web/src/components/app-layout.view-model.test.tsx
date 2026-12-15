@@ -99,6 +99,17 @@ describe("describeSync", () => {
     expect(describeSync(business, NOW)?.text).toBe("synced from Xero · 4 min ago");
   });
 
+  it("names the connected provider, not the one picked at signup", () => {
+    const business = makeBusiness({
+      accountingProvider: "quickbooks",
+      connections: [
+        { provider: "quickbooks", status: "disconnected", lastSyncAt: null },
+        { provider: "xero", status: "connected", lastSyncAt: minutesBefore(4) },
+      ],
+    });
+    expect(describeSync(business, NOW)?.text).toBe("synced from Xero · 4 min ago");
+  });
+
   it("says so before the first sync", () => {
     const business = makeBusiness({
       connections: [{ provider: "quickbooks", status: "connected", lastSyncAt: null }],
@@ -124,6 +135,10 @@ describe("initials", () => {
   it("takes the first letters of the first two words", () => {
     expect(initials("Northwind Supply Co")).toBe("NS");
     expect(initials("acme")).toBe("A");
+  });
+
+  it("keeps an emoji whole", () => {
+    expect(initials("🚀 Rocket Co")).toBe("🚀R");
   });
 });
 
@@ -155,6 +170,11 @@ describe("useAppLayoutViewModel", () => {
     expect(result.current.accountName).toBe("Northwind Supply");
     expect(result.current.accountEmail).toBe("owner@northwind.test");
     expect(result.current.accountInitials).toBe("NS");
+  });
+
+  it("re-reads businesses every 5 minutes so the sync label stays true", () => {
+    renderHook(() => useAppLayoutViewModel(), { wrapper: wrapperAt("/dashboard") });
+    expect(useBusinesses).toHaveBeenCalledWith({ refetchIntervalMs: 300_000 });
   });
 
   it("highlights the item for the current route", () => {

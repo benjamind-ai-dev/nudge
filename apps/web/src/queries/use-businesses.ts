@@ -7,10 +7,15 @@ import {
   type CreateBusinessInput,
 } from "../api/businesses.api";
 
-export function useBusinesses() {
+/**
+ * `refetchIntervalMs` keeps this observer fresh while a page stays open (the
+ * shell's "synced N min ago" label). Other callers leave it off.
+ */
+export function useBusinesses(options: { refetchIntervalMs?: number } = {}) {
   return useQuery({
     queryKey: ["businesses"],
     queryFn: ({ signal }) => listBusinesses({ signal }).then((r) => r.data),
+    refetchInterval: options.refetchIntervalMs,
   });
 }
 
