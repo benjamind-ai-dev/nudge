@@ -3,7 +3,11 @@ import { EMPTY_REPLY_PLACEHOLDER, htmlToPlainText, resolveReplyBody } from "./re
 describe("htmlToPlainText", () => {
   it("strips tags, scripts and styles, decodes entities, collapses whitespace", () => {
     const html = "<style>p{}</style><div>Hi&nbsp;there,</div><p>We&#39;ll pay &amp; confirm &lt;Fri&gt;</p><script>x()</script>";
-    expect(htmlToPlainText(html)).toBe("Hi there,\nWe'll pay & confirm <Fri>");
+    expect(htmlToPlainText(html)).toBe("Hi there,\n\nWe'll pay & confirm <Fri>");
+  });
+
+  it("breaks lines on br with attributes and on opening p/div", () => {
+    expect(htmlToPlainText('a<br class="x" />b<div>c</div><p style="y">d')).toBe("a\nb\nc\n\nd");
   });
 
   it("turns br into newlines", () => {

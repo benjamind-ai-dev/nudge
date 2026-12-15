@@ -6,7 +6,6 @@ export interface InboundReplyEntry {
   messageIds: string[];
   /** Active runs to stop. May be empty: the owner is still alerted. */
   runIds: string[];
-  sequenceStopped: boolean;
 }
 
 export interface InboundReplyRecord {
@@ -30,7 +29,8 @@ export interface InboundReplyRepository {
   findByEmailId(emailId: string): Promise<InboundReplyRecord[]>;
   /**
    * Atomically claims the inbound email, records the reply body on the
-   * messages and stops the runs. Returns "duplicate" (and changes nothing)
+   * messages and stops the runs. Each row keeps this reply's own text and
+   * whether a run was actually stopped (read back with findByEmailId). Returns "duplicate" (and changes nothing)
    * when another delivery already claimed it. Because claim, record and stop
    * share one transaction, a claim only exists once all of it happened.
    */

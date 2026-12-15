@@ -44,8 +44,18 @@ function makeDeps(overrides: {
   sendRejects?: Error;
   existing?: InboundReplyRecord[];
   commitOutcome?: "committed" | "duplicate";
+  /** Rows the repository returns once the commit happened (what the transaction really did). */
+  committedRows?: InboundReplyRecord[];
+  latestSenderBusiness?: string | null;
 } = {}) {
   const customerRepo: jest.Mocked<ResendEventsCustomerRepository> = {
+    findLatestSenderBusinessForRecipient: jest
+      .fn()
+      .mockResolvedValue(
+        overrides.latestSenderBusiness === undefined
+          ? (overrides.runs?.[0]?.businessId ?? null)
+          : overrides.latestSenderBusiness,
+      ),
     findActiveRunsByContactEmail: jest.fn().mockResolvedValue(overrides.runs ?? []),
     findActiveRunsForCustomer: jest.fn().mockResolvedValue(overrides.customerRuns ?? []),
   };
@@ -68,7 +78,20 @@ function makeDeps(overrides: {
     markReplied: jest.fn(),
   };
   const inboundRepo: jest.Mocked<InboundReplyRepository> = {
-    findByEmailId: jest.fn().mockResolvedValue(overrides.existing ?? []),
+    // First call: already claimed? Later calls (after commit): the rows it wrote.
+    findByEmailId: jest
+      .fn()
+      .mockResolvedValueOnce(overrides.existing ?? [])
+      .mockImplementation(
+        async () =>
+          overrides.committedRows ??
+          (inboundRepo.commit.mock.calls.at(-1)?.[0].entries ?? []).map((e) => ({
+            businessId: e.businessId,
+            companyName: e.companyName,
+            sequenceStopped: e.runIds.length > 0,
+            alertSentAt: null,
+          })),
+      ),
     commit: jest.fn().mockResolvedValue(overrides.commitOutcome ?? "committed"),
     markAlertSent: jest.fn().mockResolvedValue(undefined),
   };
@@ -112,7 +135,6 @@ describe("HandleEmailReceivedUseCase", () => {
             companyName: "Midwest Plastics",
             messageIds: [TAGGED_ID],
             runIds: ["run-A1", "run-A2"],
-            sequenceStopped: true,
           },
         ],
       });
@@ -144,7 +166,7 @@ describe("HandleEmailReceivedUseCase", () => {
 
       expect(deps.inboundRepo.commit).toHaveBeenCalledWith(
         expect.objectContaining({
-          entries: [expect.objectContaining({ messageIds: [TAGGED_ID], runIds: [], sequenceStopped: false })],
+          entries: [expect.objectContaining({ messageIds: [TAGGED_ID], runIds: [] })],
         }),
       );
       expect(deps.customerRepo.findActiveRunsByContactEmail).not.toHaveBeenCalled();
@@ -196,7 +218,6 @@ describe("HandleEmailReceivedUseCase", () => {
               companyName: "Midwest Plastics",
               messageIds: ["msg-1"],
               runIds: ["run-1"],
-              sequenceStopped: true,
             },
           ],
         }),
@@ -218,23 +239,37 @@ describe("HandleEmailReceivedUseCase", () => {
       expect(deps.emailService.send).toHaveBeenCalledTimes(1);
     });
 
-    it("groups runs by business: one entry and one alert per business", async () => {
+    it("uses only the business that most recently emailed the sender; never writes into the others", async () => {
       const deps = makeDeps({
         runs: [
           { runId: "run-1", businessId: "biz-1", companyName: "First" },
           { runId: "run-2", businessId: "biz-1", companyName: "First" },
           { runId: "run-3", businessId: "biz-2", companyName: "Second" },
         ],
+        latestSenderBusiness: "biz-2",
+      });
+
+      await deps.uc.execute(input({ fromEmail: "Shared@Client.example.com" }));
+
+      expect(deps.customerRepo.findLatestSenderBusinessForRecipient).toHaveBeenCalledWith("Shared@Client.example.com");
+      expect(deps.inboundRepo.commit).toHaveBeenCalledTimes(1);
+      const { entries } = deps.inboundRepo.commit.mock.calls[0][0];
+      expect(entries).toEqual([
+        { businessId: "biz-2", companyName: "Second", messageIds: ["msg-1"], runIds: ["run-3"] },
+      ]);
+      expect(deps.messageRepo.findLatestSentEmailForRun).not.toHaveBeenCalledWith("run-1");
+      expect(deps.emailService.send).toHaveBeenCalledTimes(1);
+    });
+
+    it("skips when no business has emailed the sender", async () => {
+      const deps = makeDeps({
+        runs: [{ runId: "run-1", businessId: "biz-1", companyName: "First" }],
+        latestSenderBusiness: null,
       });
 
       await deps.uc.execute(input());
 
-      const { entries } = deps.inboundRepo.commit.mock.calls[0][0];
-      expect(entries.map((e) => [e.businessId, e.runIds])).toEqual([
-        ["biz-1", ["run-1", "run-2"]],
-        ["biz-2", ["run-3"]],
-      ]);
-      expect(deps.emailService.send).toHaveBeenCalledTimes(2);
+      expect(deps.inboundRepo.commit).not.toHaveBeenCalled();
     });
   });
 
@@ -326,6 +361,29 @@ describe("HandleEmailReceivedUseCase", () => {
       expect(html).not.toContain("<img");
       expect(html).toContain("&lt;img src=x onerror=&quot;alert(1)&quot;&gt; &amp; Co");
       expect(html).toContain("&lt;script&gt;x()&lt;/script&gt;@evil.com");
+    });
+
+    it("words the alert from what the transaction really stopped, not from the plan", async () => {
+      const deps = makeDeps({
+        replyTarget: replyTarget(),
+        customerRuns: [{ runId: "run-A1", businessId: "biz-A", companyName: "Midwest Plastics" }],
+        // Another delivery stopped the run first: the commit stopped nothing.
+        committedRows: [{ businessId: "biz-A", companyName: "Midwest Plastics", sequenceStopped: false, alertSentAt: null }],
+      });
+
+      await deps.uc.execute(input({ replyToMessageId: TAGGED_ID }));
+
+      expect(deps.emailService.send.mock.calls[0][0].html).not.toContain("has been stopped");
+    });
+
+    it("carries on when marking the alert as sent fails", async () => {
+      const deps = makeDeps({
+        runs: [{ runId: "run-1", businessId: "biz-1", companyName: "First" }],
+      });
+      deps.inboundRepo.markAlertSent.mockRejectedValue(new Error("db blip"));
+
+      await expect(deps.uc.execute(input())).resolves.toBeUndefined();
+      expect(deps.emailService.send).toHaveBeenCalledTimes(1);
     });
 
     it("treats a business with no owner as nothing to send and marks it done", async () => {

@@ -4,6 +4,7 @@ CREATE TABLE "inbound_replies" (
     "business_id" UUID NOT NULL,
     "company_name" VARCHAR(255) NOT NULL,
     "sequence_stopped" BOOLEAN NOT NULL,
+    "reply_body" TEXT NOT NULL,
     "alert_sent_at" TIMESTAMPTZ,
     "created_at" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
 

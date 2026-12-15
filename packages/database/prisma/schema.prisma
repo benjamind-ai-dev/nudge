@@ -339,6 +339,7 @@ model InboundReply {
   businessId      String    @map("business_id") @db.Uuid
   companyName     String    @map("company_name") @db.VarChar(255)
   sequenceStopped Boolean   @map("sequence_stopped")
+  replyBody       String    @map("reply_body") @db.Text
   alertSentAt     DateTime? @map("alert_sent_at") @db.Timestamptz
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
 

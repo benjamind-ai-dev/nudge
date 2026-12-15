@@ -1,4 +1,4 @@
-import { Processor, WorkerHost } from "@nestjs/bullmq";
+import { OnWorkerEvent, Processor, WorkerHost } from "@nestjs/bullmq";
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { Env } from "../../common/config/env.schema";
@@ -89,6 +89,22 @@ export class ResendEventsProcessor extends WorkerHost {
       event: "resend_events_processed",
       count: events.length,
     });
+  }
+
+  @OnWorkerEvent("failed")
+  onFailed(job: Job<ResendEventsJobData>, error: Error): void {
+    if (job.attemptsMade < (job.opts.attempts ?? 1)) return;
+    // Final attempt failed: a reply's owner alert (or its recording) is lost unless someone looks.
+    const events = Array.isArray(job.data?.payload) ? (job.data.payload as ResendEvent[]) : [];
+    for (const event of events) {
+      if (event?.type !== "email.received") continue;
+      this.logger.error({
+        msg: "Giving up on inbound reply after all retries",
+        event: "reply_alert_gave_up",
+        emailId: event.data?.email_id,
+        error: error.message,
+      });
+    }
   }
 
   private async dispatchEvent(event: ResendEvent, emailId: string): Promise<void> {

@@ -113,7 +113,6 @@ describe("PrismaInboundReplyRepository (integration)", () => {
       companyName: "Midwest Plastics",
       messageIds: [messageId],
       runIds: [runId],
-      sequenceStopped: true,
       ...overrides,
     };
   }
@@ -144,8 +143,33 @@ describe("PrismaInboundReplyRepository (integration)", () => {
   });
 
   it("accepts a different email id with identical text (a real second reply)", async () => {
-    await repo.commit(commitInput(`re_${randomUUID()}`, "Thanks"));
-    expect(await repo.commit(commitInput(`re_${randomUUID()}`, "Thanks"))).toBe("committed");
+    const first = `re_${randomUUID()}`;
+    const second = `re_${randomUUID()}`;
+    await repo.commit(commitInput(first, "Thanks"));
+    expect(await repo.commit(commitInput(second, "Thanks"))).toBe("committed");
+  });
+
+  it("keeps each reply's own text in inbound_replies while the message holds the latest", async () => {
+    const first = `re_${randomUUID()}`;
+    const second = `re_${randomUUID()}`;
+    await repo.commit(commitInput(first, "first text"));
+    await repo.commit(commitInput(second, "second text"));
+
+    const rows = await prisma.inboundReply.findMany({ where: { businessId }, orderBy: { createdAt: "asc" } });
+    expect(rows.map((r) => r.replyBody)).toEqual(["first text", "second text"]);
+    const message = await prisma.message.findFirstOrThrow({ where: { id: messageId, businessId } });
+    expect(message.replyBody).toBe("second text");
+  });
+
+  it("records whether a run was really stopped (false when none was active)", async () => {
+    const stopped = `re_${randomUUID()}`;
+    const already = `re_${randomUUID()}`;
+    await repo.commit(commitInput(stopped, "x"));
+    // The run is stopped now, so the second reply stops nothing.
+    await repo.commit(commitInput(already, "y"));
+
+    expect((await repo.findByEmailId(stopped))[0].sequenceStopped).toBe(true);
+    expect((await repo.findByEmailId(already))[0].sequenceStopped).toBe(false);
   });
 
   it("lets only one of two concurrent deliveries win", async () => {

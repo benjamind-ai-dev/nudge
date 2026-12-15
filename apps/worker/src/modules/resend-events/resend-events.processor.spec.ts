@@ -6,6 +6,7 @@ import type { HandleEmailBouncedUseCase } from "./application/handle-email-bounc
 import type { HandleEmailComplainedUseCase } from "./application/handle-email-complained.use-case";
 import type { HandleEmailFailedUseCase } from "./application/handle-email-failed.use-case";
 import type { HandleEmailReceivedUseCase } from "./application/handle-email-received.use-case";
+import { Logger } from "@nestjs/common";
 import type { Job } from "bullmq";
 import type { ResendEventsJobData } from "@nudge/shared";
 import type { ConfigService } from "@nestjs/config";
@@ -223,6 +224,52 @@ describe("ResendEventsProcessor", () => {
 
     expect(uc.fetcher.fetch).not.toHaveBeenCalled();
     expect(uc.received.execute).not.toHaveBeenCalled();
+  });
+
+  describe("giving up", () => {
+    function failedJob(attemptsMade: number) {
+      return {
+        attemptsMade,
+        opts: { attempts: 9 },
+        data: { payload: [{ type: "email.received", created_at: "2024-01-01T00:00:00.000Z", data: { email_id: "re_in", from: "customer@acme.com" } }] },
+      } as unknown as Job<ResendEventsJobData>;
+    }
+
+    it("logs reply_alert_gave_up with the email id (no address) on the last attempt", () => {
+      const uc = makeUseCases();
+      const processor = new ResendEventsProcessor(uc.delivered, uc.opened, uc.clicked, uc.bounced, uc.complained, uc.failed, uc.received, config, uc.fetcher);
+      const spy = jest.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
+
+      processor.onFailed(failedJob(9), new Error("resend down"));
+
+      expect(spy).toHaveBeenCalledWith(expect.objectContaining({ event: "reply_alert_gave_up", emailId: "re_in" }));
+      expect(JSON.stringify(spy.mock.calls)).not.toContain("customer@acme.com");
+      spy.mockRestore();
+    });
+
+    it("stays quiet while retries remain", () => {
+      const uc = makeUseCases();
+      const processor = new ResendEventsProcessor(uc.delivered, uc.opened, uc.clicked, uc.bounced, uc.complained, uc.failed, uc.received, config, uc.fetcher);
+      const spy = jest.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
+
+      processor.onFailed(failedJob(3), new Error("resend down"));
+
+      expect(spy).not.toHaveBeenCalled();
+      spy.mockRestore();
+    });
+  });
+
+  it("still reads the old multi-event batch shape (jobs queued before deploy)", async () => {
+    const uc = makeUseCases();
+    const processor = new ResendEventsProcessor(uc.delivered, uc.opened, uc.clicked, uc.bounced, uc.complained, uc.failed, uc.received, config, uc.fetcher);
+
+    await processor.process(makeJob([
+      { type: "email.received", created_at: "2024-01-01T00:00:00.000Z", data: { email_id: "re_in", from: "customer@acme.com" } },
+      { type: "email.delivered", created_at: "2024-01-01T00:00:00.000Z", data: { email_id: "re_1" } },
+    ]));
+
+    expect(uc.received.execute).toHaveBeenCalledTimes(1);
+    expect(uc.delivered.execute).toHaveBeenCalledWith({ externalMessageId: "re_1" });
   });
 
   it("skips events with unknown type without throwing", async () => {

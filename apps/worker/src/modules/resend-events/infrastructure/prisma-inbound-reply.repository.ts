@@ -23,30 +23,32 @@ export class PrismaInboundReplyRepository implements InboundReplyRepository {
 
   async commit(input: CommitInboundReplyInput): Promise<"committed" | "duplicate"> {
     try {
-      await this.prisma.$transaction(
-        input.entries.flatMap((entry) => [
-          this.prisma.inboundReply.create({
-            data: {
-              emailId: input.emailId,
-              businessId: entry.businessId,
-              companyName: entry.companyName,
-              sequenceStopped: entry.sequenceStopped,
-            },
-          }),
-          this.prisma.message.updateMany({
-            where: { id: { in: entry.messageIds }, businessId: entry.businessId },
-            data: { replyBody: input.replyBody, repliedAt: input.repliedAt },
-          }),
-          this.prisma.sequenceRun.updateMany({
+      await this.prisma.$transaction(async (tx) => {
+        for (const entry of input.entries) {
+          const stopped = await tx.sequenceRun.updateMany({
             where: {
               id: { in: entry.runIds },
               status: "active",
               invoice: { businessId: entry.businessId },
             },
             data: { status: "stopped", stoppedReason: input.stoppedReason },
-          }),
-        ]),
-      );
+          });
+          // Throws on a duplicate email id, rolling back everything above.
+          await tx.inboundReply.create({
+            data: {
+              emailId: input.emailId,
+              businessId: entry.businessId,
+              companyName: entry.companyName,
+              sequenceStopped: stopped.count > 0,
+              replyBody: input.replyBody,
+            },
+          });
+          await tx.message.updateMany({
+            where: { id: { in: entry.messageIds }, businessId: entry.businessId },
+            data: { replyBody: input.replyBody, repliedAt: input.repliedAt },
+          });
+        }
+      });
       return "committed";
     } catch (err) {
       // The whole transaction rolled back, so the winner's claim is complete.

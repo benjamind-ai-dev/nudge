@@ -26,7 +26,7 @@ export function htmlToPlainText(html: string): string {
   const stripped = html
     .replace(/<(script|style|head)[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
     .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<br\s*\/?>|<\/(p|div|li|tr|h[1-6]|blockquote)\s*>/gi, "\n")
+    .replace(/<br\b[^>]*>|<(p|div)\b[^>]*>|<\/(p|div|li|tr|h[1-6]|blockquote)\s*>/gi, "\n")
     .replace(/<[^>]*>/g, " ");
   return decodeEntities(stripped)
     .replace(/[ \t\r\f\v]+/g, " ")

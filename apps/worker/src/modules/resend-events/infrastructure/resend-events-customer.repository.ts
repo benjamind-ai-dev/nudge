@@ -14,12 +14,26 @@ export class PrismaResendEventsCustomerRepository
     @Inject(PRISMA_CLIENT) private readonly prisma: PrismaClient,
   ) {}
 
+  async findLatestSenderBusinessForRecipient(email: string): Promise<string | null> {
+    // tenant-scope: an untagged inbound reply has no businessId; this picks the one business that most recently emailed this address.
+    const row = await this.prisma.message.findFirst({
+      where: {
+        channel: "email",
+        sentAt: { not: null },
+        recipientEmail: { equals: email, mode: "insensitive" },
+      },
+      orderBy: { sentAt: "desc" },
+      select: { businessId: true },
+    });
+    return row?.businessId ?? null;
+  }
+
   async findActiveRunsByContactEmail(email: string): Promise<ActiveRunForCustomer[]> {
     const runs = await this.prisma.sequenceRun.findMany({
       where: {
         status: "active",
         invoice: {
-          customer: { contactEmail: email },
+          customer: { contactEmail: { equals: email, mode: "insensitive" } },
         },
       },
       select: {

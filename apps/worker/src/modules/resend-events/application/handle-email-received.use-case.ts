@@ -125,7 +125,12 @@ export class HandleEmailReceivedUseCase {
       stoppedCount: entries.reduce((total, entry) => total + entry.runIds.length, 0),
     });
 
-    await this.sendAlerts(input, entries);
+    // Read back so the alert wording uses what the transaction really did.
+    const rows = await this.inboundRepo.findByEmailId(input.emailId);
+    await this.sendAlerts(
+      input,
+      rows.filter((row) => row.alertSentAt === null),
+    );
   }
 
   /**
@@ -172,35 +177,37 @@ export class HandleEmailReceivedUseCase {
         companyName: target.companyName,
         messageIds: [target.messageId],
         runIds: runs.map((run) => run.runId),
-        sequenceStopped: runs.length > 0,
       },
     ];
   }
 
-  /** No usable tag (emails sent before tagging): match runs by sender address. */
+  /**
+   * No usable tag (emails sent before tagging): match by sender address, but
+   * only within the one business that most recently emailed that address, so a
+   * reply is never written into another business's data.
+   */
   private async planUntaggedReply(input: HandleEmailReceivedInput): Promise<InboundReplyEntry[]> {
-    const runs = await this.customerRepo.findActiveRunsByContactEmail(input.fromEmail);
-    const byBusiness = new Map<string, InboundReplyEntry>();
+    const businessId = await this.customerRepo.findLatestSenderBusinessForRecipient(input.fromEmail);
+    if (!businessId) return [];
 
+    const runs = (await this.customerRepo.findActiveRunsByContactEmail(input.fromEmail)).filter(
+      (run) => run.businessId === businessId,
+    );
+    if (runs.length === 0) return [];
+
+    const entry: InboundReplyEntry = {
+      businessId,
+      companyName: runs[0].companyName,
+      messageIds: [],
+      runIds: runs.map((run) => run.runId),
+    };
     for (const run of runs) {
-      let entry = byBusiness.get(run.businessId);
-      if (!entry) {
-        entry = {
-          businessId: run.businessId,
-          companyName: run.companyName,
-          messageIds: [],
-          runIds: [],
-          sequenceStopped: true,
-        };
-        byBusiness.set(run.businessId, entry);
-      }
-      entry.runIds.push(run.runId);
       // The run's latest sent email is the best guess at what they replied to.
       // A run with no sent email is still stopped; there is just nothing to attach the reply to.
       const sentMessage = await this.messageRepo.findLatestSentEmailForRun(run.runId);
       if (sentMessage) entry.messageIds.push(sentMessage.id);
     }
-    return [...byBusiness.values()];
+    return [entry];
   }
 
   /**
@@ -212,7 +219,17 @@ export class HandleEmailReceivedUseCase {
     let failed = false;
     for (const alert of alerts) {
       if (await this.sendAlert(input, alert)) {
-        await this.inboundRepo.markAlertSent(input.emailId, alert.businessId);
+        try {
+          await this.inboundRepo.markAlertSent(input.emailId, alert.businessId);
+        } catch (err) {
+          // The alert went out; a failed mark only risks one duplicate on retry.
+          this.logger.error({
+            msg: "Failed to mark reply alert as sent — continuing",
+            event: "reply_alert_mark_failed",
+            error: err instanceof Error ? err.message : String(err),
+            businessId: alert.businessId,
+          });
+        }
       } else {
         failed = true;
       }
