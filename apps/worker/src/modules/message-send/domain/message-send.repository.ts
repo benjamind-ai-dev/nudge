@@ -78,6 +78,8 @@ export interface CreateMessageData {
   businessId: string;
   channel: SingleChannel;
   recipientEmail: string | null;
+  /** True when the step emails the business owner, not the customer. Recorded at send time. */
+  isOwnerAlert?: boolean;
   recipientPhone: string | null;
   subject: string | null;
   body: string;

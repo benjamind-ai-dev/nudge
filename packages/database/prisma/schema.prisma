@@ -297,6 +297,7 @@ model Message {
   businessId        String    @map("business_id") @db.Uuid
   channel           String    @db.VarChar(20)
   recipientEmail    String?   @map("recipient_email") @db.VarChar(255)
+  isOwnerAlert      Boolean   @default(false) @map("is_owner_alert")
   recipientPhone    String?   @map("recipient_phone") @db.VarChar(50)
   subject           String?   @db.Text
   body              String    @db.Text

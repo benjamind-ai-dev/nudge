@@ -320,6 +320,7 @@ export class PrismaMessageSendRepository implements MessageSendRepository {
           businessId: data.businessId,
           channel: data.channel,
           recipientEmail: data.recipientEmail,
+          isOwnerAlert: data.isOwnerAlert ?? false,
           recipientPhone: data.recipientPhone,
           subject: data.subject,
           body: data.body,

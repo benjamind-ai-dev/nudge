@@ -338,6 +338,7 @@ export class SendMessageUseCase {
       businessId: run.businessId,
       channel: "email",
       recipientEmail,
+      isOwnerAlert: run.stepIsOwnerAlert,
       recipientPhone: null,
       subject,
       body,
