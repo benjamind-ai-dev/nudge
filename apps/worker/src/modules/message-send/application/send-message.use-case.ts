@@ -496,6 +496,7 @@ export class SendMessageUseCase {
       businessId: run.businessId,
       channel: "sms",
       recipientEmail: null,
+      isOwnerAlert: false,
       recipientPhone,
       subject: null,
       body,
