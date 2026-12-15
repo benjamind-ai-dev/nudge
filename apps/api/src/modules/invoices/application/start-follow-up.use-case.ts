@@ -111,6 +111,12 @@ export class StartFollowUpUseCase {
     );
     if (resolved) return resolved;
 
+    // Old order was tier -> default -> any active: a paused tier still lets a manual start use
+    // the business default before the oldest-active fallback.
+    if (ctx.businessDefaultSequenceId !== null && ctx.businessDefaultSequenceIsActive === true) {
+      return ctx.businessDefaultSequenceId;
+    }
+
     const anyActive = await this.repo.findAnyActiveSequenceId(businessId);
     if (anyActive) return anyActive;
     throw new NoActiveSequenceError(invoiceId);

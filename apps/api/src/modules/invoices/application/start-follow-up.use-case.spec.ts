@@ -120,7 +120,7 @@ describe("StartFollowUpUseCase", () => {
     expect(repo.createSequenceRun).toHaveBeenCalledWith(expect.objectContaining({ sequenceId: "seq-tier" }));
   });
 
-  it("a paused tier sequence does not fall through to the default: manual start uses the oldest-active fallback", async () => {
+  it("manual start: a paused tier sequence with an active default uses the default (before the oldest-active fallback)", async () => {
     const repo = makeRepo({
       getFollowUpContext: jest.fn().mockResolvedValue(
         baseContext({ customerTierSequenceId: "seq-tier", customerTierSequenceIsActive: false }),
@@ -129,7 +129,23 @@ describe("StartFollowUpUseCase", () => {
 
     await new StartFollowUpUseCase(repo).execute(INVOICE_ID, BUSINESS_ID);
 
-    expect(repo.findAnyActiveSequenceId).toHaveBeenCalledWith(BUSINESS_ID);
+    expect(repo.createSequenceRun).toHaveBeenCalledWith(expect.objectContaining({ sequenceId: "seq-default" }));
+    expect(repo.findAnyActiveSequenceId).not.toHaveBeenCalled();
+  });
+
+  it("manual start: a paused tier sequence and a paused default use the oldest-active fallback", async () => {
+    const repo = makeRepo({
+      getFollowUpContext: jest.fn().mockResolvedValue(
+        baseContext({
+          customerTierSequenceId: "seq-tier",
+          customerTierSequenceIsActive: false,
+          businessDefaultSequenceIsActive: false,
+        }),
+      ),
+    });
+
+    await new StartFollowUpUseCase(repo).execute(INVOICE_ID, BUSINESS_ID);
+
     expect(repo.createSequenceRun).toHaveBeenCalledWith(expect.objectContaining({ sequenceId: "seq-any" }));
   });
 

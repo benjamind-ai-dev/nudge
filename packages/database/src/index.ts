@@ -1,6 +1,7 @@
 export { PrismaClient } from "@prisma/client";
 export * from "@prisma/client";
 export { createDefaultTiersAndSequences } from "./create-defaults";
+export { syncDefaultFromDefaultTier } from "./sync-default-from-default-tier";
 export {
   ENTITLED_ACCOUNT_STATUSES,
   isAccountEntitled,

@@ -163,6 +163,9 @@ describe("PrismaStartFollowUpRepository (integration)", () => {
       // no customer-level sequence override seeded
       expect(ctx!.customerSequenceId).toBeNull();
       expect(ctx!.customerSequenceIsActive).toBeNull();
+      // no tier seeded
+      expect(ctx!.customerTierSequenceId).toBeNull();
+      expect(ctx!.customerTierSequenceIsActive).toBeNull();
       // no default follow-up seeded
       expect(ctx!.businessDefaultSequenceId).toBeNull();
       expect(ctx!.businessDefaultSequenceIsActive).toBeNull();
