@@ -18,6 +18,7 @@ import {
 import {
   type ResendEventsAlertContextRepository,
   RESEND_EVENTS_ALERT_CONTEXT_REPOSITORY,
+  classifyEmailProblem,
 } from "../domain/resend-events-alert-context.repository";
 import {
   type EmailService,
@@ -59,22 +60,38 @@ export class HandleEmailBouncedUseCase {
       return;
     }
 
-    await this.messageRepo.updateStatus(message.id, message.businessId, "bounced");
-
     const context = await this.alertContextRepo.findForMessage(message.id, message.businessId);
+    const scope = context ? classifyEmailProblem(context) : null;
 
-    // A dead address is dead for every invoice of this customer, not just this one.
-    if (context) {
+    if (context && scope?.kind === "customer") {
+      // A dead address is dead for every invoice of this customer, not just this one.
       await this.runRepo.stopActiveRunsForCustomer(
         message.businessId,
         context.customerId,
+        scope.address,
         STOPPED_REASONS.EMAIL_BOUNCED,
       );
-    } else if (message.sequenceRunId) {
+    } else if (!context && message.sequenceRunId) {
       await this.runRepo.stopRun(message.sequenceRunId, message.businessId, STOPPED_REASONS.EMAIL_BOUNCED);
     }
 
-    const business = await this.businessRepo.findWithOwner(message.businessId);
+    // false on a retried webhook batch: the alert must go out once only.
+    const transitioned = await this.messageRepo.updateStatus(message.id, message.businessId, "bounced");
+
+    if (scope && scope.kind !== "customer") {
+      this.logger.log({
+        msg: scope.kind === "owner_alert"
+          ? "Email bounce on an owner-alert message — customer runs untouched, no alert"
+          : "Email bounce for an address the customer no longer has — customer runs untouched, no alert",
+        messageId: message.id,
+        businessId: message.businessId,
+      });
+    }
+
+    const business =
+      transitioned && context && scope?.kind === "customer"
+        ? await this.businessRepo.findWithOwner(message.businessId)
+        : null;
 
     if (business && context) {
       try {

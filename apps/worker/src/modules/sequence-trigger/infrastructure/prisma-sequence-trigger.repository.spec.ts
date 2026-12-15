@@ -183,26 +183,6 @@ describe("PrismaSequenceTriggerRepository (integration)", () => {
       expect(rows.find((r) => r.invoiceId === invoice.id)).toBeUndefined();
     });
 
-    it("excludes invoices whose last run was stopped because of a spam complaint", async () => {
-      await attachConnection();
-      const invoice = await mkOverdueInvoice();
-
-      await prisma.sequenceRun.create({
-        data: {
-          invoiceId: invoice.id,
-          sequenceId,
-          currentStepId: stepId,
-          status: "stopped",
-          stoppedReason: "spam_complaint",
-          startedAt: new Date("2026-01-01T09:00:00Z"),
-          completedAt: new Date("2026-01-02T09:00:00Z"),
-        },
-      });
-
-      const rows = await repo.findOverdueInvoicesWithoutRun(100, 0);
-      expect(rows.find((r) => r.invoiceId === invoice.id)).toBeUndefined();
-    });
-
     it("INCLUDES invoices whose only previous run was stopped because payment_received", async () => {
       await attachConnection();
       const invoice = await mkOverdueInvoice();

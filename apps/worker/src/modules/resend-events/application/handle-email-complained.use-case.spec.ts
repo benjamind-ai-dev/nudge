@@ -1,5 +1,6 @@
 import { HandleEmailComplainedUseCase } from "./handle-email-complained.use-case";
 import {
+  mockContext,
   makeAlertContextRepo,
   makeBusinessRepo,
   makeConfig,
@@ -32,6 +33,7 @@ describe("HandleEmailComplainedUseCase", () => {
     expect(runRepo.stopActiveRunsForCustomer).toHaveBeenCalledWith(
       "biz-uuid",
       "cust-uuid",
+      "ap@globex.test",
       "spam_complaint",
     );
     expect(runRepo.pauseRun).not.toHaveBeenCalled();
@@ -54,10 +56,28 @@ describe("HandleEmailComplainedUseCase", () => {
     expect(sent.to).toBe("sandra@example.com");
     expect(sent.subject).toContain("Globex Ltd");
     expect(sent.html).toContain("INV-1042");
-    expect(sent.html).toContain("$1,235");
+    expect(sent.html).toContain("$1,234.56");
     expect(sent.html).toContain("are stopped");
     expect(sent.html).not.toMatch(/paused/i);
     expect(sent.html).toContain('href="https://app.example.test/invoices"');
+  });
+
+  it("leaves the customer's runs alone and sends no alert for an owner-alert message", async () => {
+    const { useCase, runRepo, emailService } = build(
+      makeAlertContextRepo({ ...mockContext, isOwnerAlert: true }),
+    );
+    await useCase.execute({ externalMessageId: "re_abc" });
+
+    expect(runRepo.stopActiveRunsForCustomer).not.toHaveBeenCalled();
+    expect(emailService.send).not.toHaveBeenCalled();
+  });
+
+  it("sends the alert once: a retried batch sends nothing", async () => {
+    const { useCase, messageRepo, emailService } = build();
+    messageRepo.updateStatus.mockResolvedValue(false);
+    await useCase.execute({ externalMessageId: "re_abc" });
+
+    expect(emailService.send).not.toHaveBeenCalled();
   });
 
   it("skips silently when message is not found", async () => {

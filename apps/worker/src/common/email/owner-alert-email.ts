@@ -4,6 +4,8 @@
  * Every interpolated value is HTML-escaped here; callers pass raw strings.
  */
 
+import { formatCents } from "@nudge/shared";
+
 const TEXT_FONT = "-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif";
 const MONO_FONT = "ui-monospace, Menlo, Consolas, monospace";
 
@@ -14,11 +16,6 @@ export function escapeHtml(value: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
-}
-
-/** Whole dollars, e.g. 123456 cents -> "$1,235". */
-export function formatWholeDollars(cents: number): string {
-  return "$" + Math.round(cents / 100).toLocaleString("en-US");
 }
 
 export interface OwnerAlertDetails {
@@ -50,10 +47,12 @@ export function renderOwnerAlertEmail(input: OwnerAlertEmailInput): string {
     details.invoiceNumber
       ? detailRow("Invoice", mono(escapeHtml(details.invoiceNumber)))
       : "",
-    detailRow(
-      "Amount due",
-      mono(escapeHtml(formatWholeDollars(details.amountDueCents)), "#a8483d"),
-    ),
+    details.amountDueCents > 0
+      ? detailRow(
+          "Amount due",
+          mono(escapeHtml(formatCents(details.amountDueCents)), "#a8483d"),
+        )
+      : "",
     details.recipientEmail
       ? detailRow("Sent to", mono(escapeHtml(details.recipientEmail)))
       : "",

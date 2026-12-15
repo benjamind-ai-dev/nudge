@@ -6,6 +6,7 @@ export const STOPPED_REASONS = {
   SUBSCRIPTION_CANCELLED: "subscription_cancelled",
   EMAIL_BOUNCED: "email_bounced",
   SPAM_COMPLAINT: "spam_complaint",
+  EMAIL_FAILED: "email_failed",
   REASSIGNED: "reassigned",
 } as const;
 
@@ -15,13 +16,15 @@ export type StoppedReason =
 /**
  * Stop reasons that mean "a human has to act before follow-ups resume".
  * Neither the sequence trigger nor the days-recalc check may auto-enroll an
- * invoice whose latest run stopped for one of these.
+ * invoice that has ANY previous run stopped for one of these (not only the
+ * latest one).
  */
 export const NO_AUTO_RESTART_STOPPED_REASONS: readonly StoppedReason[] = [
   STOPPED_REASONS.CLIENT_REPLIED,
   STOPPED_REASONS.MANUALLY_STOPPED,
   STOPPED_REASONS.EMAIL_BOUNCED,
   STOPPED_REASONS.SPAM_COMPLAINT,
+  STOPPED_REASONS.EMAIL_FAILED,
 ];
 
 export const PAUSED_REASONS = {

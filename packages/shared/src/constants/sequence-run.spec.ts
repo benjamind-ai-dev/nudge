@@ -18,6 +18,7 @@ describe("STOPPED_REASONS", () => {
       SUBSCRIPTION_CANCELLED: "subscription_cancelled",
       EMAIL_BOUNCED: "email_bounced",
       SPAM_COMPLAINT: "spam_complaint",
+      EMAIL_FAILED: "email_failed",
       REASSIGNED: "reassigned",
     });
   });
@@ -35,9 +36,10 @@ describe("STOPPED_REASONS", () => {
       "subscription_cancelled",
       "email_bounced",
       "spam_complaint",
+      "email_failed",
       "reassigned",
     ];
-    expect(values).toHaveLength(8);
+    expect(values).toHaveLength(9);
   });
 });
 
@@ -46,6 +48,7 @@ describe("NO_AUTO_RESTART_STOPPED_REASONS", () => {
     expect([...NO_AUTO_RESTART_STOPPED_REASONS].sort()).toEqual([
       "client_replied",
       "email_bounced",
+      "email_failed",
       "manual_stop",
       "spam_complaint",
     ]);

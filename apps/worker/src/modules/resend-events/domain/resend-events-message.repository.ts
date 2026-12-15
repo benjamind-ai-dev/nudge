@@ -38,7 +38,12 @@ export interface ResendEventsMessageRepository {
    */
   findReplyTarget(messageId: string): Promise<ReplyTarget | null>;
   findByExternalId(externalMessageId: string): Promise<MessageRecord | null>;
-  updateStatus(id: string, businessId: string, status: MessageStatus): Promise<void>;
+  /**
+   * Sets the status. Resolves true when the status actually changed, false when
+   * the message already had it (a retried webhook batch) so callers can act
+   * once. Throws when the message does not exist for this business.
+   */
+  updateStatus(id: string, businessId: string, status: MessageStatus): Promise<boolean>;
   /**
    * Sets openedAt only if not already set (first-write-wins).
    * A zero-update result is not an error — it means the field was already set.

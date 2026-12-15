@@ -21,6 +21,8 @@ export const mockContext: MessageAlertContext = {
   invoiceNumber: "INV-1042",
   amountDueCents: 123456,
   recipientEmail: "ap@globex.test",
+  customerContactEmail: "AP@Globex.test",
+  isOwnerAlert: false,
 };
 
 export function makeMessageRepo(
@@ -29,7 +31,7 @@ export function makeMessageRepo(
   return {
     findReplyTarget: jest.fn(),
     findByExternalId: jest.fn().mockResolvedValue(message),
-    updateStatus: jest.fn().mockResolvedValue(undefined),
+    updateStatus: jest.fn().mockResolvedValue(true),
     updateOpenedAt: jest.fn(),
     updateClickedAt: jest.fn(),
     findLatestSentEmailForRun: jest.fn(),

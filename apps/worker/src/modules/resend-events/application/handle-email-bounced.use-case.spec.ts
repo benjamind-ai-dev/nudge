@@ -35,6 +35,7 @@ describe("HandleEmailBouncedUseCase", () => {
     expect(runRepo.stopActiveRunsForCustomer).toHaveBeenCalledWith(
       "biz-uuid",
       "cust-uuid",
+      "ap@globex.test",
       "email_bounced",
     );
   });
@@ -58,8 +59,7 @@ describe("HandleEmailBouncedUseCase", () => {
     expect(sent.subject).not.toContain("Acme Corp");
     expect(sent.html).toContain("Globex Ltd");
     expect(sent.html).toContain("INV-1042");
-    expect(sent.html).toContain("$1,235");
-    expect(sent.html).not.toContain("1,234.56");
+    expect(sent.html).toContain("$1,234.56");
     expect(sent.html).toContain("ap@globex.test");
     expect(sent.html).toContain('href="https://app.example.test/invoices"');
   });
@@ -82,6 +82,7 @@ describe("HandleEmailBouncedUseCase", () => {
         customerName: '<script>alert("x")</script> & Co',
         invoiceNumber: "<b>1</b>",
         recipientEmail: '"><img src=x>@evil.test',
+        customerContactEmail: '"><img src=x>@evil.test',
       }),
     });
     await useCase.execute({ externalMessageId: "re_abc" });
@@ -92,6 +93,45 @@ describe("HandleEmailBouncedUseCase", () => {
     expect(html).not.toContain("<b>1</b>");
     expect(html).toContain("&lt;script&gt;");
     expect(html).toContain("&amp; Co");
+  });
+
+  it("leaves the customer's runs alone and sends no alert for an owner-alert message", async () => {
+    const { useCase, messageRepo, runRepo, emailService } = build({
+      context: makeAlertContextRepo({ ...mockContext, isOwnerAlert: true }),
+    });
+    await useCase.execute({ externalMessageId: "re_abc" });
+
+    expect(messageRepo.updateStatus).toHaveBeenCalledWith("msg-uuid", "biz-uuid", "bounced");
+    expect(runRepo.stopActiveRunsForCustomer).not.toHaveBeenCalled();
+    expect(runRepo.stopRun).not.toHaveBeenCalled();
+    expect(emailService.send).not.toHaveBeenCalled();
+  });
+
+  it("leaves runs alone and sends no alert when the customer's address has since changed", async () => {
+    const { useCase, runRepo, emailService } = build({
+      context: makeAlertContextRepo({ ...mockContext, customerContactEmail: "new@globex.test" }),
+    });
+    await useCase.execute({ externalMessageId: "re_abc" });
+
+    expect(runRepo.stopActiveRunsForCustomer).not.toHaveBeenCalled();
+    expect(emailService.send).not.toHaveBeenCalled();
+  });
+
+  it("sends the alert once: a retried batch (status already bounced) sends nothing", async () => {
+    const { useCase, messageRepo, emailService } = build();
+    messageRepo.updateStatus.mockResolvedValue(false);
+    await useCase.execute({ externalMessageId: "re_abc" });
+
+    expect(emailService.send).not.toHaveBeenCalled();
+  });
+
+  it("omits the amount row when nothing is owed", async () => {
+    const { useCase, emailService } = build({
+      context: makeAlertContextRepo({ ...mockContext, amountDueCents: 0 }),
+    });
+    await useCase.execute({ externalMessageId: "re_abc" });
+
+    expect(emailService.send.mock.calls[0][0].html).not.toContain("Amount due");
   });
 
   it("skips silently when message is not found", async () => {

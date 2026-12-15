@@ -24,6 +24,7 @@ export class PrismaResendEventsSequenceRunRepository
   async stopActiveRunsForCustomer(
     businessId: string,
     customerId: string,
+    contactEmail: string,
     reason: string,
   ): Promise<number> {
     const result = await this.prisma.sequenceRun.updateMany({
@@ -31,7 +32,11 @@ export class PrismaResendEventsSequenceRunRepository
         status: {
           in: [SEQUENCE_RUN_STATUSES.ACTIVE, SEQUENCE_RUN_STATUSES.PAUSED],
         },
-        invoice: { businessId, customerId },
+        invoice: {
+          businessId,
+          customerId,
+          customer: { contactEmail: { equals: contactEmail, mode: "insensitive" } },
+        },
       },
       data: { status: "stopped", stoppedReason: reason, completedAt: new Date() },
     });
