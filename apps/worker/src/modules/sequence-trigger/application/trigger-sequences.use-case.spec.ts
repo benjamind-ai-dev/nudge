@@ -12,6 +12,8 @@ const mkInvoice = (over: Partial<OverdueInvoiceRow> = {}): OverdueInvoiceRow => 
   customerId: "cust-1",
   customerSequenceId: null,
   customerSequenceIsActive: null,
+  customerTierSequenceId: null,
+  customerTierSequenceIsActive: null,
   businessDefaultSequenceId: "seq-1",
   businessDefaultSequenceIsActive: true,
   dueDate: new Date("2026-04-15"),
@@ -144,10 +146,57 @@ describe("TriggerSequencesUseCase", () => {
     expect(repo.findOverdueInvoicesWithoutRun).toHaveBeenCalledTimes(2);
   });
 
-  it("skips (does NOT fall through to the business default) when the customer's override follow-up is paused", async () => {
+  it("a paused customer override falls through to the customer's active tier sequence", async () => {
     const invoice = mkInvoice({
       customerSequenceId: "direct-seq",
       customerSequenceIsActive: false,
+      customerTierSequenceId: "tier-seq",
+      customerTierSequenceIsActive: true,
+      businessDefaultSequenceId: "default-seq",
+    });
+    const repo = createMockRepo({
+      findOverdueInvoicesWithoutRun: jest.fn().mockResolvedValue([invoice]),
+    });
+
+    await new TriggerSequencesUseCase(repo).execute();
+
+    expect(repo.findSequenceFirstStep).toHaveBeenCalledWith("tier-seq");
+  });
+
+  it("a paused override with no tier sequence falls through to the business default", async () => {
+    const invoice = mkInvoice({
+      customerSequenceId: "direct-seq",
+      customerSequenceIsActive: false,
+      businessDefaultSequenceId: "default-seq",
+    });
+    const repo = createMockRepo({
+      findOverdueInvoicesWithoutRun: jest.fn().mockResolvedValue([invoice]),
+    });
+
+    await new TriggerSequencesUseCase(repo).execute();
+
+    expect(repo.findSequenceFirstStep).toHaveBeenCalledWith("default-seq");
+  });
+
+  it("uses the customer's active tier sequence over the business default", async () => {
+    const invoice = mkInvoice({
+      customerTierSequenceId: "tier-seq",
+      customerTierSequenceIsActive: true,
+      businessDefaultSequenceId: "default-seq",
+    });
+    const repo = createMockRepo({
+      findOverdueInvoicesWithoutRun: jest.fn().mockResolvedValue([invoice]),
+    });
+
+    await new TriggerSequencesUseCase(repo).execute();
+
+    expect(repo.findSequenceFirstStep).toHaveBeenCalledWith("tier-seq");
+  });
+
+  it("skips (does NOT fall through to the business default) when the customer's tier sequence is paused", async () => {
+    const invoice = mkInvoice({
+      customerTierSequenceId: "tier-seq",
+      customerTierSequenceIsActive: false,
       businessDefaultSequenceId: "default-seq",
       businessDefaultSequenceIsActive: true,
     });
@@ -162,7 +211,7 @@ describe("TriggerSequencesUseCase", () => {
     expect(repo.createSequenceRun).not.toHaveBeenCalled();
   });
 
-  it("skips when the default follow-up is paused and the customer has no override", async () => {
+  it("skips when the default follow-up is paused and the customer has no override or tier sequence", async () => {
     const invoice = mkInvoice({
       customerSequenceId: null,
       customerSequenceIsActive: null,

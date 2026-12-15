@@ -5,20 +5,26 @@ export interface FollowUpCandidate {
 
 /**
  * Which follow-up (Sequence) an invoice's customer gets. The one rule used by
- * both the worker's sequence-trigger and the API's manual "start follow-up":
+ * both the worker's sequence-trigger and the API's manual "start follow-up".
+ * It is the old chain with only the last step swapped (default tier -> business
+ * default follow-up):
  *
- *   customer override -> business default follow-up -> none
+ *   1. active customer override           -> use it
+ *   2. paused or missing override         -> fall through
+ *   3. the customer's tier has a sequence -> active: use it; paused: NONE
+ *                                            (a deliberately paused tier follow-up
+ *                                            does not demote the customer to the default)
+ *   4. otherwise the business default     -> active: use it; paused or missing: NONE
  *
- * An explicit customer override always wins, even when paused: a paused
- * override means "do not follow up this customer" and resolves to none (it does
- * NOT fall through to the default). Only a customer with no override at all
- * gets the business default, and a paused default means none. Relationship
- * tiers play no part in resolution.
+ * "None" means the invoice is not enrolled. Callers pass `tierSequence` only
+ * when the tier's sequence belongs to the same business.
  */
 export function resolveFollowUpSequenceId(
   customerOverride: FollowUpCandidate | null,
+  tierSequence: FollowUpCandidate | null,
   businessDefault: FollowUpCandidate | null,
 ): string | null {
-  if (customerOverride) return customerOverride.isActive ? customerOverride.id : null;
+  if (customerOverride?.isActive) return customerOverride.id;
+  if (tierSequence) return tierSequence.isActive ? tierSequence.id : null;
   return businessDefault?.isActive ? businessDefault.id : null;
 }

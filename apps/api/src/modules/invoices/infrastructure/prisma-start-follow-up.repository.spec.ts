@@ -196,6 +196,29 @@ describe("PrismaStartFollowUpRepository (integration)", () => {
       expect(ctx!.customerSequenceIsActive).toBe(true);
     });
 
+    it("returns the customer's tier sequence only when it belongs to the same business", async () => {
+      const tierSeq = await prisma.sequence.create({
+        data: { businessId: seed.businessId, name: "Tier Sequence", isActive: false },
+      });
+      const tier = await prisma.relationshipTier.create({
+        data: { businessId: seed.businessId, name: "Platinum", sortOrder: 1, sequenceId: tierSeq.id },
+      });
+      await prisma.customer.update({ where: { id: seed.customerId }, data: { relationshipTierId: tier.id } });
+
+      const ctx = await repo.getFollowUpContext(seed.invoiceId, seed.businessId);
+      expect(ctx!.customerTierSequenceId).toBe(tierSeq.id);
+      expect(ctx!.customerTierSequenceIsActive).toBe(false);
+
+      // Point the tier at another business's sequence: ignored.
+      const other = await seedMinimalFixture(prisma);
+      await prisma.relationshipTier.update({ where: { id: tier.id }, data: { sequenceId: other.sequenceId } });
+      const ctx2 = await repo.getFollowUpContext(seed.invoiceId, seed.businessId);
+      expect(ctx2!.customerTierSequenceId).toBeNull();
+      expect(ctx2!.customerTierSequenceIsActive).toBeNull();
+
+      await cleanUp(prisma, other.accountId);
+    });
+
     it("returns the business default follow-up fields (and ignores non-default sequences)", async () => {
       await prisma.sequence.create({
         data: { businessId: seed.businessId, name: "Not default", isActive: true },

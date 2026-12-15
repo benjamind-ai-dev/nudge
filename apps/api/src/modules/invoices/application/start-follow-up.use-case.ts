@@ -77,21 +77,23 @@ export class StartFollowUpUseCase {
     return { runId: null, created: false, status: "already_running" };
   }
 
-  // customer override -> business default follow-up -> none (shared rule in
-  // @nudge/shared; relationship tiers are not consulted). An explicit but paused
-  // override means "don't follow up this customer": it does not fall through.
+  // Shared rule (@nudge/shared): active override -> customer's tier sequence
+  // (paused = none) -> business default (paused/missing = none). Same chain the
+  // worker uses; only the old "default tier" step became the business default.
   //
-  // Manual start only: when nothing resolves AND the customer has no override,
-  // fall back to the oldest active sequence of the business, as this endpoint
-  // always did, so owners who have not got a default yet can still start a
-  // follow-up. Remove once RD-06 lets owners set the default in the UI. (The
-  // worker stays strict and never falls back.) 422 only if no active sequence.
+  // Manual start only: when nothing resolves, fall back to the oldest active
+  // sequence of the business, as this endpoint always did, so owners without a
+  // default yet can still start a follow-up. Remove once RD-06 lets owners set
+  // the default in the UI. (The worker stays strict and never falls back.)
+  // 422 only if the business has no active sequence at all.
   private async resolveSequenceId(
     invoiceId: string,
     businessId: string,
     ctx: {
       customerSequenceId: string | null;
       customerSequenceIsActive: boolean | null;
+      customerTierSequenceId: string | null;
+      customerTierSequenceIsActive: boolean | null;
       businessDefaultSequenceId: string | null;
       businessDefaultSequenceIsActive: boolean | null;
     },
@@ -100,16 +102,17 @@ export class StartFollowUpUseCase {
       ctx.customerSequenceId !== null
         ? { id: ctx.customerSequenceId, isActive: ctx.customerSequenceIsActive === true }
         : null,
+      ctx.customerTierSequenceId !== null
+        ? { id: ctx.customerTierSequenceId, isActive: ctx.customerTierSequenceIsActive === true }
+        : null,
       ctx.businessDefaultSequenceId !== null
         ? { id: ctx.businessDefaultSequenceId, isActive: ctx.businessDefaultSequenceIsActive === true }
         : null,
     );
     if (resolved) return resolved;
 
-    if (ctx.customerSequenceId === null) {
-      const anyActive = await this.repo.findAnyActiveSequenceId(businessId);
-      if (anyActive) return anyActive;
-    }
+    const anyActive = await this.repo.findAnyActiveSequenceId(businessId);
+    if (anyActive) return anyActive;
     throw new NoActiveSequenceError(invoiceId);
   }
 }

@@ -4,6 +4,9 @@ export interface OverdueInvoiceRow {
   customerId: string;
   customerSequenceId: string | null;
   customerSequenceIsActive: boolean | null;
+  /** The customer's tier sequence, only when it belongs to the same business. */
+  customerTierSequenceId: string | null;
+  customerTierSequenceIsActive: boolean | null;
   businessDefaultSequenceId: string | null;
   businessDefaultSequenceIsActive: boolean | null;
   dueDate: Date;

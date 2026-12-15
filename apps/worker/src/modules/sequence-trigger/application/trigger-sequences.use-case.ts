@@ -81,10 +81,13 @@ export class TriggerSequencesUseCase {
   }
 
   private async processInvoice(invoice: OverdueInvoiceRow): Promise<boolean> {
-    // customer override -> business default follow-up -> none (shared rule).
+    // Shared rule: override -> tier sequence (paused = skip) -> business default -> none.
     const sequenceId = resolveFollowUpSequenceId(
       invoice.customerSequenceId !== null
         ? { id: invoice.customerSequenceId, isActive: invoice.customerSequenceIsActive === true }
+        : null,
+      invoice.customerTierSequenceId !== null
+        ? { id: invoice.customerTierSequenceId, isActive: invoice.customerTierSequenceIsActive === true }
         : null,
       invoice.businessDefaultSequenceId !== null
         ? { id: invoice.businessDefaultSequenceId, isActive: invoice.businessDefaultSequenceIsActive === true }

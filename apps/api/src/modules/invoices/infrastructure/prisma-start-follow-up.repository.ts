@@ -27,6 +27,12 @@ export class PrismaStartFollowUpRepository implements StartFollowUpRepository {
           select: {
             sequenceId: true,
             sequence: { select: { isActive: true } },
+            relationshipTier: {
+              select: {
+                sequenceId: true,
+                sequence: { select: { isActive: true, businessId: true } },
+              },
+            },
           },
         },
         business: {
@@ -51,6 +57,15 @@ export class PrismaStartFollowUpRepository implements StartFollowUpRepository {
       customerId: row.customerId,
       customerSequenceId: row.customer.sequenceId,
       customerSequenceIsActive: row.customer.sequence?.isActive ?? null,
+      // Only a tier sequence in the same business counts.
+      customerTierSequenceId:
+        row.customer.relationshipTier?.sequence?.businessId === businessId
+          ? row.customer.relationshipTier.sequenceId
+          : null,
+      customerTierSequenceIsActive:
+        row.customer.relationshipTier?.sequence?.businessId === businessId
+          ? row.customer.relationshipTier.sequence.isActive
+          : null,
       businessDefaultSequenceId: row.business.sequences[0]?.id ?? null,
       businessDefaultSequenceIsActive: row.business.sequences[0]?.isActive ?? null,
     };

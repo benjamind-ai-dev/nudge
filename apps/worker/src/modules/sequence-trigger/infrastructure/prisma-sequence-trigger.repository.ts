@@ -50,6 +50,12 @@ export class PrismaSequenceTriggerRepository implements SequenceTriggerRepositor
             sequence: {
               select: { isActive: true },
             },
+            relationshipTier: {
+              select: {
+                sequenceId: true,
+                sequence: { select: { isActive: true, businessId: true } },
+              },
+            },
           },
         },
         business: {
@@ -74,6 +80,15 @@ export class PrismaSequenceTriggerRepository implements SequenceTriggerRepositor
       customerId: row.customerId,
       customerSequenceId: row.customer.sequenceId,
       customerSequenceIsActive: row.customer.sequence?.isActive ?? null,
+      // Only a tier sequence in the same business counts.
+      customerTierSequenceId:
+        row.customer.relationshipTier?.sequence?.businessId === row.businessId
+          ? row.customer.relationshipTier.sequenceId
+          : null,
+      customerTierSequenceIsActive:
+        row.customer.relationshipTier?.sequence?.businessId === row.businessId
+          ? row.customer.relationshipTier.sequence.isActive
+          : null,
       businessDefaultSequenceId: row.business.sequences[0]?.id ?? null,
       businessDefaultSequenceIsActive: row.business.sequences[0]?.isActive ?? null,
       dueDate: row.dueDate,

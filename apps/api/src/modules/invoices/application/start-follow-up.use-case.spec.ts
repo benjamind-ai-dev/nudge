@@ -21,6 +21,8 @@ function baseContext(overrides: Partial<FollowUpContext> = {}): FollowUpContext 
     customerId: "33333333-3333-3333-3333-333333333333",
     customerSequenceId: null,
     customerSequenceIsActive: null,
+    customerTierSequenceId: null,
+    customerTierSequenceIsActive: null,
     businessDefaultSequenceId: "seq-default",
     businessDefaultSequenceIsActive: true,
     ...overrides,
@@ -77,28 +79,67 @@ describe("StartFollowUpUseCase", () => {
     );
   });
 
-  it("does NOT fall through to the default when the customer override is paused (and no fallback either)", async () => {
+  it("a paused customer override falls through to the customer's active tier sequence", async () => {
+    const repo = makeRepo({
+      getFollowUpContext: jest.fn().mockResolvedValue(
+        baseContext({
+          customerSequenceId: "seq-override",
+          customerSequenceIsActive: false,
+          customerTierSequenceId: "seq-tier",
+          customerTierSequenceIsActive: true,
+        }),
+      ),
+    });
+
+    await new StartFollowUpUseCase(repo).execute(INVOICE_ID, BUSINESS_ID);
+
+    expect(repo.createSequenceRun).toHaveBeenCalledWith(expect.objectContaining({ sequenceId: "seq-tier" }));
+  });
+
+  it("a paused override with no tier sequence falls through to the business default", async () => {
     const repo = makeRepo({
       getFollowUpContext: jest.fn().mockResolvedValue(
         baseContext({ customerSequenceId: "seq-override", customerSequenceIsActive: false }),
       ),
     });
-    const useCase = new StartFollowUpUseCase(repo);
 
-    await expect(useCase.execute(INVOICE_ID, BUSINESS_ID)).rejects.toBeInstanceOf(NoActiveSequenceError);
-    expect(repo.createSequenceRun).not.toHaveBeenCalled();
-    expect(repo.findAnyActiveSequenceId).not.toHaveBeenCalled();
+    await new StartFollowUpUseCase(repo).execute(INVOICE_ID, BUSINESS_ID);
+
+    expect(repo.createSequenceRun).toHaveBeenCalledWith(expect.objectContaining({ sequenceId: "seq-default" }));
   });
 
-  it("does not consult relationship tiers: no override resolves to the default", async () => {
+  it("uses the customer's active tier sequence over the default", async () => {
+    const repo = makeRepo({
+      getFollowUpContext: jest.fn().mockResolvedValue(
+        baseContext({ customerTierSequenceId: "seq-tier", customerTierSequenceIsActive: true }),
+      ),
+    });
+
+    await new StartFollowUpUseCase(repo).execute(INVOICE_ID, BUSINESS_ID);
+
+    expect(repo.createSequenceRun).toHaveBeenCalledWith(expect.objectContaining({ sequenceId: "seq-tier" }));
+  });
+
+  it("a paused tier sequence does not fall through to the default: manual start uses the oldest-active fallback", async () => {
+    const repo = makeRepo({
+      getFollowUpContext: jest.fn().mockResolvedValue(
+        baseContext({ customerTierSequenceId: "seq-tier", customerTierSequenceIsActive: false }),
+      ),
+    });
+
+    await new StartFollowUpUseCase(repo).execute(INVOICE_ID, BUSINESS_ID);
+
+    expect(repo.findAnyActiveSequenceId).toHaveBeenCalledWith(BUSINESS_ID);
+    expect(repo.createSequenceRun).toHaveBeenCalledWith(expect.objectContaining({ sequenceId: "seq-any" }));
+  });
+
+  it("no tier sequence and no override resolves to the business default", async () => {
     const repo = makeRepo();
-    const useCase = new StartFollowUpUseCase(repo);
 
-    await useCase.execute(INVOICE_ID, BUSINESS_ID);
+    await new StartFollowUpUseCase(repo).execute(INVOICE_ID, BUSINESS_ID);
 
-    expect(repo.createSequenceRun).toHaveBeenCalledWith(
-      expect.objectContaining({ sequenceId: "seq-default" }),
-    );
+    expect(repo.createSequenceRun).toHaveBeenCalledWith(expect.objectContaining({ sequenceId: "seq-default" }));
+    expect(repo.findAnyActiveSequenceId).not.toHaveBeenCalled();
   });
 
   it("returns already_running when a run already exists (dedup)", async () => {
