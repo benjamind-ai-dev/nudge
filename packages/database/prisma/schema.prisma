@@ -213,11 +213,14 @@ model Sequence {
   relationshipTierId String?  @map("relationship_tier_id") @db.Uuid
   name               String   @db.VarChar(255)
   isActive           Boolean  @default(true) @map("is_active")
+  // Exactly one default follow-up per business (partial unique index in SQL:
+  // sequences_one_default_per_business). Customers without an override use it.
+  isDefault          Boolean  @default(false) @map("is_default")
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
   business                 Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  relationshipTier         RelationshipTier? @relation("SequenceTierMembership", fields: [relationshipTierId], references: [id], onDelete: SetNull)
+  relationshipTier        RelationshipTier? @relation("SequenceTierMembership", fields: [relationshipTierId], references: [id], onDelete: SetNull)
   tiersUsingAsDefault      RelationshipTier[] @relation("TierDefaultSequence")
   customersUsingAsOverride Customer[]         @relation("CustomerSequenceOverride")
   steps                    SequenceStep[]

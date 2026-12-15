@@ -5,8 +5,8 @@ export interface FollowUpContext {
   customerId: string;
   customerSequenceId: string | null;
   customerSequenceIsActive: boolean | null;
-  customerTierSequenceId: string | null;
-  customerTierSequenceIsActive: boolean | null;
+  businessDefaultSequenceId: string | null;
+  businessDefaultSequenceIsActive: boolean | null;
 }
 
 export interface SequenceFirstStep {
@@ -30,9 +30,6 @@ export interface CreateSequenceRunData {
 
 export interface StartFollowUpRepository {
   getFollowUpContext(invoiceId: string, businessId: string): Promise<FollowUpContext | null>;
-  findDefaultTierSequenceId(businessId: string): Promise<string | null>;
-  /** Last-resort fallback: the oldest active sequence for the business, or null if none. */
-  findAnyActiveSequenceId(businessId: string): Promise<string | null>;
   findSequenceFirstStep(sequenceId: string): Promise<SequenceFirstStep | null>;
   createSequenceRun(
     data: CreateSequenceRunData,

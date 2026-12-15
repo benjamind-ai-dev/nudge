@@ -292,6 +292,8 @@ export async function createDefaultTiersAndSequences(
         businessId,
         relationshipTierId: standardTier.id,
         name: "Standard Follow-Up",
+        // Exactly one default follow-up per business: new businesses start with this one.
+        isDefault: true,
       },
     });
 

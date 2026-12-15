@@ -163,9 +163,9 @@ describe("PrismaStartFollowUpRepository (integration)", () => {
       // no customer-level sequence override seeded
       expect(ctx!.customerSequenceId).toBeNull();
       expect(ctx!.customerSequenceIsActive).toBeNull();
-      // no tier seeded
-      expect(ctx!.customerTierSequenceId).toBeNull();
-      expect(ctx!.customerTierSequenceIsActive).toBeNull();
+      // no default follow-up seeded
+      expect(ctx!.businessDefaultSequenceId).toBeNull();
+      expect(ctx!.businessDefaultSequenceIsActive).toBeNull();
     });
 
     it("returns null for an invoice that belongs to a different business (tenant scoping)", async () => {
@@ -196,92 +196,17 @@ describe("PrismaStartFollowUpRepository (integration)", () => {
       expect(ctx!.customerSequenceIsActive).toBe(true);
     });
 
-    it("returns tier sequence fields when the customer has a relationship tier with an active sequence", async () => {
-      const tierSeq = await prisma.sequence.create({
-        data: {
-          businessId: seed.businessId,
-          name: "Tier Sequence",
-          isActive: true,
-        },
+    it("returns the business default follow-up fields (and ignores non-default sequences)", async () => {
+      await prisma.sequence.create({
+        data: { businessId: seed.businessId, name: "Not default", isActive: true },
       });
-      const tier = await prisma.relationshipTier.create({
-        data: {
-          businessId: seed.businessId,
-          name: "Platinum",
-          sortOrder: 1,
-          sequenceId: tierSeq.id,
-        },
-      });
-      await prisma.customer.update({
-        where: { id: seed.customerId },
-        data: { relationshipTierId: tier.id },
+      const defaultSeq = await prisma.sequence.create({
+        data: { businessId: seed.businessId, name: "Default", isActive: false, isDefault: true },
       });
 
       const ctx = await repo.getFollowUpContext(seed.invoiceId, seed.businessId);
-      expect(ctx!.customerTierSequenceId).toBe(tierSeq.id);
-      expect(ctx!.customerTierSequenceIsActive).toBe(true);
-    });
-  });
-
-  // -------------------------------------------------------------------------
-  describe("findDefaultTierSequenceId", () => {
-    let seed: SeedResult;
-
-    beforeEach(async () => {
-      seed = await seedMinimalFixture(prisma);
-    });
-
-    afterEach(async () => {
-      await cleanUp(prisma, seed.accountId);
-    });
-
-    it("returns the sequenceId of the default tier when it has an active sequence", async () => {
-      const tierSeq = await prisma.sequence.create({
-        data: {
-          businessId: seed.businessId,
-          name: "Default Tier Sequence",
-          isActive: true,
-        },
-      });
-      await prisma.relationshipTier.create({
-        data: {
-          businessId: seed.businessId,
-          name: "Standard",
-          sortOrder: 1,
-          isDefault: true,
-          sequenceId: tierSeq.id,
-        },
-      });
-
-      const result = await repo.findDefaultTierSequenceId(seed.businessId);
-      expect(result).toBe(tierSeq.id);
-    });
-
-    it("returns null when the default tier's sequence is inactive", async () => {
-      const inactiveSeq = await prisma.sequence.create({
-        data: {
-          businessId: seed.businessId,
-          name: "Inactive Sequence",
-          isActive: false,
-        },
-      });
-      await prisma.relationshipTier.create({
-        data: {
-          businessId: seed.businessId,
-          name: "Standard",
-          sortOrder: 1,
-          isDefault: true,
-          sequenceId: inactiveSeq.id,
-        },
-      });
-
-      const result = await repo.findDefaultTierSequenceId(seed.businessId);
-      expect(result).toBeNull();
-    });
-
-    it("returns null when no default tier exists", async () => {
-      const result = await repo.findDefaultTierSequenceId(seed.businessId);
-      expect(result).toBeNull();
+      expect(ctx!.businessDefaultSequenceId).toBe(defaultSeq.id);
+      expect(ctx!.businessDefaultSequenceIsActive).toBe(false);
     });
   });
 

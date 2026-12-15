@@ -50,17 +50,17 @@ export class PrismaSequenceTriggerRepository implements SequenceTriggerRepositor
             sequence: {
               select: { isActive: true },
             },
-            relationshipTierId: true,
-            relationshipTier: {
-              select: {
-                sequenceId: true,
-                sequence: { select: { isActive: true } },
-              },
-            },
           },
         },
         business: {
-          select: { timezone: true },
+          select: {
+            timezone: true,
+            sequences: {
+              where: { isDefault: true },
+              select: { id: true, isActive: true },
+              take: 1,
+            },
+          },
         },
       },
       take: limit,
@@ -74,21 +74,12 @@ export class PrismaSequenceTriggerRepository implements SequenceTriggerRepositor
       customerId: row.customerId,
       customerSequenceId: row.customer.sequenceId,
       customerSequenceIsActive: row.customer.sequence?.isActive ?? null,
-      customerTierId: row.customer.relationshipTierId,
-      customerTierSequenceId: row.customer.relationshipTier?.sequenceId ?? null,
-      customerTierSequenceIsActive: row.customer.relationshipTier?.sequence?.isActive ?? null,
+      businessDefaultSequenceId: row.business.sequences[0]?.id ?? null,
+      businessDefaultSequenceIsActive: row.business.sequences[0]?.isActive ?? null,
       dueDate: row.dueDate,
       businessId: row.businessId,
       businessTimezone: row.business.timezone,
     }));
-  }
-
-  async findDefaultTierSequenceId(businessId: string): Promise<string | null> {
-    const tier = await this.prisma.relationshipTier.findFirst({
-      where: { businessId, isDefault: true, sequence: { isActive: true } },
-      select: { sequenceId: true },
-    });
-    return tier?.sequenceId ?? null;
   }
 
   async findSequenceFirstStep(sequenceId: string): Promise<SequenceFirstStep | null> {

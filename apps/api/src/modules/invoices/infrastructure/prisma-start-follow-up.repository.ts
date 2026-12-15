@@ -27,15 +27,18 @@ export class PrismaStartFollowUpRepository implements StartFollowUpRepository {
           select: {
             sequenceId: true,
             sequence: { select: { isActive: true } },
-            relationshipTier: {
-              select: {
-                sequenceId: true,
-                sequence: { select: { isActive: true } },
-              },
+          },
+        },
+        business: {
+          select: {
+            timezone: true,
+            sequences: {
+              where: { isDefault: true },
+              select: { id: true, isActive: true },
+              take: 1,
             },
           },
         },
-        business: { select: { timezone: true } },
       },
     });
 
@@ -48,27 +51,9 @@ export class PrismaStartFollowUpRepository implements StartFollowUpRepository {
       customerId: row.customerId,
       customerSequenceId: row.customer.sequenceId,
       customerSequenceIsActive: row.customer.sequence?.isActive ?? null,
-      customerTierSequenceId: row.customer.relationshipTier?.sequenceId ?? null,
-      customerTierSequenceIsActive:
-        row.customer.relationshipTier?.sequence?.isActive ?? null,
+      businessDefaultSequenceId: row.business.sequences[0]?.id ?? null,
+      businessDefaultSequenceIsActive: row.business.sequences[0]?.isActive ?? null,
     };
-  }
-
-  async findDefaultTierSequenceId(businessId: string): Promise<string | null> {
-    const tier = await this.prisma.relationshipTier.findFirst({
-      where: { businessId, isDefault: true, sequence: { isActive: true } },
-      select: { sequenceId: true },
-    });
-    return tier?.sequenceId ?? null;
-  }
-
-  async findAnyActiveSequenceId(businessId: string): Promise<string | null> {
-    const sequence = await this.prisma.sequence.findFirst({
-      where: { businessId, isActive: true },
-      select: { id: true },
-      orderBy: { createdAt: "asc" },
-    });
-    return sequence?.id ?? null;
   }
 
   async findSequenceFirstStep(sequenceId: string): Promise<SequenceFirstStep | null> {

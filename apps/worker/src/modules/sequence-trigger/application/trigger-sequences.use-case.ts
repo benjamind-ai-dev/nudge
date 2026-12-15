@@ -5,7 +5,7 @@ import {
   type SequenceTriggerRepository,
 } from "../domain/sequence-trigger.repository";
 import { NoActiveSequenceError, NoStepsError } from "../domain/sequence-trigger.errors";
-import { firstSendAt } from "@nudge/shared";
+import { firstSendAt, resolveFollowUpSequenceId } from "@nudge/shared";
 
 const BATCH_SIZE = 100;
 
@@ -81,25 +81,15 @@ export class TriggerSequencesUseCase {
   }
 
   private async processInvoice(invoice: OverdueInvoiceRow): Promise<boolean> {
-    let sequenceId: string | null = null;
-
-    if (invoice.customerSequenceId !== null && invoice.customerSequenceIsActive === true) {
-      sequenceId = invoice.customerSequenceId;
-    }
-
-    // Tier sequence: if the customer's tier HAS a sequence wired but it's paused,
-    // stop here. Don't silently demote the customer to the business default.
-    if (sequenceId === null && invoice.customerTierSequenceId !== null) {
-      if (invoice.customerTierSequenceIsActive === true) {
-        sequenceId = invoice.customerTierSequenceId;
-      } else {
-        throw new NoActiveSequenceError(invoice.customerId, invoice.businessId);
-      }
-    }
-
-    if (sequenceId === null) {
-      sequenceId = await this.repo.findDefaultTierSequenceId(invoice.businessId);
-    }
+    // customer override -> business default follow-up -> none (shared rule).
+    const sequenceId = resolveFollowUpSequenceId(
+      invoice.customerSequenceId !== null
+        ? { id: invoice.customerSequenceId, isActive: invoice.customerSequenceIsActive === true }
+        : null,
+      invoice.businessDefaultSequenceId !== null
+        ? { id: invoice.businessDefaultSequenceId, isActive: invoice.businessDefaultSequenceIsActive === true }
+        : null,
+    );
 
     if (!sequenceId) {
       throw new NoActiveSequenceError(invoice.customerId, invoice.businessId);

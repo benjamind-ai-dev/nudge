@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { firstSendAt } from "@nudge/shared";
+import { firstSendAt, resolveFollowUpSequenceId } from "@nudge/shared";
 import {
   START_FOLLOW_UP_REPOSITORY,
   type StartFollowUpRepository,
@@ -37,7 +37,7 @@ export class StartFollowUpUseCase {
       throw new InvoiceNotChaseableError(invoiceId, ctx.status);
     }
 
-    const sequenceId = await this.resolveSequenceId(invoiceId, businessId, ctx);
+    const sequenceId = this.resolveSequenceId(invoiceId, ctx);
 
     const firstStep = await this.repo.findSequenceFirstStep(sequenceId);
     if (!firstStep) throw new NoStepsError(sequenceId);
@@ -77,38 +77,28 @@ export class StartFollowUpUseCase {
     return { runId: null, created: false, status: "already_running" };
   }
 
-  // Manual "start follow-up" always falls back to a usable sequence — the user
-  // asked for one, so we never refuse with "no sequence" unless the business
-  // genuinely has zero active sequences. Order: active customer override →
-  // active customer tier sequence → business default tier sequence → ANY active
-  // business sequence. Unlike the worker (which skips an invoice when a tier
-  // sequence is paused), an inactive override/tier here falls THROUGH to the
-  // default rather than throwing.
-  private async resolveSequenceId(
+  // customer override -> business default follow-up -> none (shared rule in
+  // @nudge/shared). Relationship tiers are not consulted. A paused override
+  // falls through to the default; a paused/missing default means no follow-up
+  // can be started, so we refuse with NoActiveSequenceError.
+  private resolveSequenceId(
     invoiceId: string,
-    businessId: string,
     ctx: {
       customerSequenceId: string | null;
       customerSequenceIsActive: boolean | null;
-      customerTierSequenceId: string | null;
-      customerTierSequenceIsActive: boolean | null;
+      businessDefaultSequenceId: string | null;
+      businessDefaultSequenceIsActive: boolean | null;
     },
-  ): Promise<string> {
-    if (ctx.customerSequenceId !== null && ctx.customerSequenceIsActive === true) {
-      return ctx.customerSequenceId;
-    }
-    if (
-      ctx.customerTierSequenceId !== null &&
-      ctx.customerTierSequenceIsActive === true
-    ) {
-      return ctx.customerTierSequenceId;
-    }
-    const defaultSequenceId = await this.repo.findDefaultTierSequenceId(businessId);
-    if (defaultSequenceId) return defaultSequenceId;
-
-    const anyActiveSequenceId = await this.repo.findAnyActiveSequenceId(businessId);
-    if (anyActiveSequenceId) return anyActiveSequenceId;
-
-    throw new NoActiveSequenceError(invoiceId);
+  ): string {
+    const sequenceId = resolveFollowUpSequenceId(
+      ctx.customerSequenceId !== null
+        ? { id: ctx.customerSequenceId, isActive: ctx.customerSequenceIsActive === true }
+        : null,
+      ctx.businessDefaultSequenceId !== null
+        ? { id: ctx.businessDefaultSequenceId, isActive: ctx.businessDefaultSequenceIsActive === true }
+        : null,
+    );
+    if (!sequenceId) throw new NoActiveSequenceError(invoiceId);
+    return sequenceId;
   }
 }
