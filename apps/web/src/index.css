@@ -2,12 +2,18 @@
 @import "tailwindcss";
 
 /* ---------------------------------------------------------------------------
-   Design system — calm, warm off-white (light) + warm near-black (dark).
+   Design system — calm, warm off-white. Light only (no dark mode).
    Source of truth: .superpowers/prototype/home/test/style.css.
    shadcn/ui reads the standard variables; the extra ones (sidebar, tags, bar,
-   money) carry the redesign. .dark on <html> switches palettes.
+   money) carry the redesign.
    The @theme inline block maps variables onto Tailwind utilities.
 --------------------------------------------------------------------------- */
+
+/* There is no dark theme. Leftover `dark:` classes in components must never
+   fire, so the variant only matches inside a `.dark` element (never present)
+   instead of Tailwind's default prefers-color-scheme media query.
+   TODO(RD-01b): remove the leftover `dark:` classes, then this line. */
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
   color-scheme: light;
@@ -70,63 +76,6 @@
   --bar-following: #7f98b2;
   --bar-overdue: #c98c84;
   --bar-not-due: #dcdcd7;
-}
-
-.dark {
-  color-scheme: dark;
-
-  --background: #151514;
-  --foreground: #e6e4df;
-
-  --card: #1b1b1a;
-  --card-foreground: #e6e4df;
-  --popover: #1b1b1a;
-  --popover-foreground: #e6e4df;
-
-  --primary: #a9bfd4;
-  --primary-foreground: #151514;
-
-  --secondary: #262624;
-  --secondary-foreground: #e6e4df;
-
-  --muted: #262624;
-  --muted-foreground: #8f8c86;
-  --faint: #64625d;
-
-  --accent: #26303a;
-  --accent-foreground: #a9bfd4;
-  --accent-line: #3a4a5a;
-
-  --destructive: #de8f84;
-  --destructive-foreground: #151514;
-  --money: #de8f84;
-
-  --success: #8fb59e;
-  --success-foreground: #151514;
-
-  --border: #2d2d2a;
-  --input: #2d2d2a;
-  --ring: #3a4a5a;
-  --selected: #222224;
-  --field: #1e1e1c;
-
-  --sidebar: #1c1f23;
-  --sidebar-foreground: #9aa3ad;
-  --sidebar-active: #2a3038;
-  --sidebar-active-foreground: #ffffff;
-  --sidebar-border: #2a2f35;
-  --logo-mark: #a9bfd4;
-
-  --tag-info-bg: #232c36;
-  --tag-info: #a9bfd4;
-  --tag-problem-bg: #382623;
-  --tag-problem: #de8f84;
-  --tag-neutral-bg: #2a2a27;
-  --tag-neutral: #a6a39d;
-
-  --bar-following: #6d8399;
-  --bar-overdue: #b0776f;
-  --bar-not-due: #3a3a36;
 }
 
 @theme inline {

@@ -7,8 +7,8 @@ function makeRedis(setResult: string | null): jest.Mocked<Pick<Redis, "set">> {
   return { set: jest.fn().mockResolvedValue(setResult) } as unknown as jest.Mocked<Pick<Redis, "set">>;
 }
 
-function makeQueue(): jest.Mocked<Pick<Queue, "add">> {
-  return { add: jest.fn().mockResolvedValue(undefined) } as unknown as jest.Mocked<Pick<Queue, "add">>;
+function makeQueue(): jest.Mocked<Pick<Queue, "addBulk">> {
+  return { addBulk: jest.fn().mockResolvedValue(undefined) } as unknown as jest.Mocked<Pick<Queue, "addBulk">>;
 }
 
 describe("IngestResendEventsUseCase", () => {
@@ -22,12 +22,29 @@ describe("IngestResendEventsUseCase", () => {
 
     await useCase.execute({ events, rawBody });
 
-    expect(queue.add).toHaveBeenCalledTimes(1);
-    expect(queue.add).toHaveBeenCalledWith(
-      "process-resend-events",
-      { payload: events },
-      expect.objectContaining({ attempts: 3 }),
-    );
+    expect(queue.addBulk).toHaveBeenCalledTimes(1);
+    expect(queue.addBulk).toHaveBeenCalledWith([
+      {
+        name: "process-resend-events",
+        data: { payload: events },
+        opts: expect.objectContaining({ attempts: 9, backoff: { type: "exponential", delay: 30_000 } }),
+      },
+    ]);
+  });
+
+  it("enqueues one job per event, with no fixed jobId", async () => {
+    const batch = [
+      { type: "email.delivered", created_at: "2024-01-01T00:00:00.000Z", data: { email_id: "re_1" } },
+      { type: "email.received", created_at: "2024-01-01T00:00:01.000Z", data: { email_id: "re_2" } },
+    ];
+    const queue = makeQueue();
+    const useCase = new IngestResendEventsUseCase(makeRedis("OK") as unknown as Redis, queue as unknown as Queue);
+
+    await useCase.execute({ events: batch, rawBody: Buffer.from(JSON.stringify(batch)) });
+
+    const jobs = (queue.addBulk as jest.Mock).mock.calls[0][0] as Array<{ data: unknown; opts: { jobId?: string } }>;
+    expect(jobs.map((j) => j.data)).toEqual([{ payload: [batch[0]] }, { payload: [batch[1]] }]);
+    expect(jobs.every((j) => j.opts.jobId === undefined)).toBe(true);
   });
 
   it("throws DuplicateResendBatchError for an already-seen batch", async () => {
@@ -36,7 +53,7 @@ describe("IngestResendEventsUseCase", () => {
     const useCase = new IngestResendEventsUseCase(redis as unknown as Redis, queue as unknown as Queue);
 
     await expect(useCase.execute({ events, rawBody })).rejects.toThrow(DuplicateResendBatchError);
-    expect(queue.add).not.toHaveBeenCalled();
+    expect(queue.addBulk).not.toHaveBeenCalled();
   });
 
   it("uses the same idempotency key for identical raw bodies", async () => {
