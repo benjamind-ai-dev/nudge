@@ -14,13 +14,20 @@ export interface OverdueInvoiceRow {
   businessTimezone: string;
 }
 
+/** One page of overdue invoices. `fetched` counts rows read, before dead-address skips. */
+export interface OverdueInvoicePage {
+  invoices: OverdueInvoiceRow[];
+  fetched: number;
+  deadAddressSkipped: number;
+}
+
 export interface SequenceFirstStep {
   firstStepId: string;
   firstStepDelayDays: number;
 }
 
 export interface SequenceTriggerRepository {
-  findOverdueInvoicesWithoutRun(limit: number, offset: number): Promise<OverdueInvoiceRow[]>;
+  findOverdueInvoicesWithoutRun(limit: number, offset: number): Promise<OverdueInvoicePage>;
   findSequenceFirstStep(sequenceId: string): Promise<SequenceFirstStep | null>;
   createSequenceRun(data: {
     invoiceId: string;

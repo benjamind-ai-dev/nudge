@@ -1,8 +1,10 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { PrismaClient, entitledBusinessWhere } from "@nudge/database";
-import { SEQUENCE_RUN_STATUSES, STOPPED_REASONS } from "@nudge/shared";
+import { NO_AUTO_RESTART_STOPPED_REASONS, SEQUENCE_RUN_STATUSES } from "@nudge/shared";
 import { PRISMA_CLIENT } from "../../../common/database/database.module";
+import { findDeadAddressInvoiceIds } from "../../../common/database/dead-address-customers";
 import type {
+  OverdueInvoicePage,
   OverdueInvoiceRow,
   SequenceFirstStep,
   SequenceTriggerRepository,
@@ -17,7 +19,7 @@ export class PrismaSequenceTriggerRepository implements SequenceTriggerRepositor
   async findOverdueInvoicesWithoutRun(
     limit: number,
     offset: number,
-  ): Promise<OverdueInvoiceRow[]> {
+  ): Promise<OverdueInvoicePage> {
     const rows = await this.prisma.invoice.findMany({
       where: {
         status: "overdue",
@@ -25,9 +27,7 @@ export class PrismaSequenceTriggerRepository implements SequenceTriggerRepositor
           none: {
             OR: [
               { status: { in: [SEQUENCE_RUN_STATUSES.ACTIVE, SEQUENCE_RUN_STATUSES.PAUSED] } },
-              { stoppedReason: STOPPED_REASONS.CLIENT_REPLIED },
-              { stoppedReason: STOPPED_REASONS.MANUALLY_STOPPED },
-              { stoppedReason: STOPPED_REASONS.EMAIL_BOUNCED },
+              { stoppedReason: { in: [...NO_AUTO_RESTART_STOPPED_REASONS] } },
             ],
           },
         },
@@ -74,27 +74,37 @@ export class PrismaSequenceTriggerRepository implements SequenceTriggerRepositor
       orderBy: { dueDate: "asc" },
     });
 
-    return rows.map((row) => ({
-      invoiceId: row.id,
-      invoiceNumber: row.invoiceNumber,
-      customerId: row.customerId,
-      customerSequenceId: row.customer.sequenceId,
-      customerSequenceIsActive: row.customer.sequence?.isActive ?? null,
-      // Only a tier sequence in the same business counts.
-      customerTierSequenceId:
-        row.customer.relationshipTier?.sequence?.businessId === row.businessId
-          ? row.customer.relationshipTier.sequenceId
-          : null,
-      customerTierSequenceIsActive:
-        row.customer.relationshipTier?.sequence?.businessId === row.businessId
-          ? row.customer.relationshipTier.sequence.isActive
-          : null,
-      businessDefaultSequenceId: row.business.sequences[0]?.id ?? null,
-      businessDefaultSequenceIsActive: row.business.sequences[0]?.isActive ?? null,
-      dueDate: row.dueDate,
-      businessId: row.businessId,
-      businessTimezone: row.business.timezone,
-    }));
+    // Don't re-enroll a customer whose current address is dead (hard bounce / complaint).
+    const dead = await findDeadAddressInvoiceIds(
+      this.prisma,
+      rows.map((row) => row.id),
+    );
+
+    const invoices: OverdueInvoiceRow[] = rows
+      .filter((row) => !dead.has(row.id))
+      .map((row) => ({
+        invoiceId: row.id,
+        invoiceNumber: row.invoiceNumber,
+        customerId: row.customerId,
+        customerSequenceId: row.customer.sequenceId,
+        customerSequenceIsActive: row.customer.sequence?.isActive ?? null,
+        // Only a tier sequence in the same business counts.
+        customerTierSequenceId:
+          row.customer.relationshipTier?.sequence?.businessId === row.businessId
+            ? row.customer.relationshipTier.sequenceId
+            : null,
+        customerTierSequenceIsActive:
+          row.customer.relationshipTier?.sequence?.businessId === row.businessId
+            ? row.customer.relationshipTier.sequence.isActive
+            : null,
+        businessDefaultSequenceId: row.business.sequences[0]?.id ?? null,
+        businessDefaultSequenceIsActive: row.business.sequences[0]?.isActive ?? null,
+        dueDate: row.dueDate,
+        businessId: row.businessId,
+        businessTimezone: row.business.timezone,
+      }));
+
+    return { invoices, fetched: rows.length, deadAddressSkipped: dead.size };
   }
 
   async findSequenceFirstStep(sequenceId: string): Promise<SequenceFirstStep | null> {

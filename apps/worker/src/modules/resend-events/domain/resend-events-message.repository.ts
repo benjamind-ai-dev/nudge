@@ -12,6 +12,8 @@ export interface MessageRecord {
   businessId: string;
   sequenceRunId: string | null;
   status: MessageStatus;
+  /** Recorded at send time: the message went to the business owner, not the customer. */
+  isOwnerAlert: boolean;
   openedAt: Date | null;
   clickedAt: Date | null;
 }
@@ -38,7 +40,13 @@ export interface ResendEventsMessageRepository {
    */
   findReplyTarget(messageId: string): Promise<ReplyTarget | null>;
   findByExternalId(externalMessageId: string): Promise<MessageRecord | null>;
-  updateStatus(id: string, businessId: string, status: MessageStatus): Promise<void>;
+  /**
+   * Sets the status. A message never leaves bounced / complained / failed, so a
+   * late "delivered" cannot overwrite them. Resolves true when the status
+   * actually changed, false when it was already set or terminal. Throws when
+   * the message does not exist for this business.
+   */
+  updateStatus(id: string, businessId: string, status: MessageStatus): Promise<boolean>;
   /**
    * Sets openedAt only if not already set (first-write-wins).
    * A zero-update result is not an error — it means the field was already set.
