@@ -1,0 +1,41 @@
+/** What a reply does inside one business. */
+export interface InboundReplyEntry {
+  businessId: string;
+  companyName: string;
+  /** Messages (ours, outbound) to attach the reply to. */
+  messageIds: string[];
+  /** Active runs to stop. May be empty: the owner is still alerted. */
+  runIds: string[];
+  sequenceStopped: boolean;
+}
+
+export interface InboundReplyRecord {
+  businessId: string;
+  companyName: string;
+  sequenceStopped: boolean;
+  alertSentAt: Date | null;
+}
+
+export interface CommitInboundReplyInput {
+  /** Resend's id for the inbound email: the identity of "this reply". */
+  emailId: string;
+  replyBody: string;
+  repliedAt: Date;
+  stoppedReason: string;
+  entries: InboundReplyEntry[];
+}
+
+export interface InboundReplyRepository {
+  /** Rows for this inbound email. Non-empty means it was fully recorded. */
+  findByEmailId(emailId: string): Promise<InboundReplyRecord[]>;
+  /**
+   * Atomically claims the inbound email, records the reply body on the
+   * messages and stops the runs. Returns "duplicate" (and changes nothing)
+   * when another delivery already claimed it. Because claim, record and stop
+   * share one transaction, a claim only exists once all of it happened.
+   */
+  commit(input: CommitInboundReplyInput): Promise<"committed" | "duplicate">;
+  markAlertSent(emailId: string, businessId: string): Promise<void>;
+}
+
+export const INBOUND_REPLY_REPOSITORY = Symbol("InboundReplyRepository");

@@ -101,6 +101,7 @@ describe("ResendEventsProcessor", () => {
     await processor.process(makeJob([{ type: "email.received", created_at: "2024-01-01T00:00:00.000Z", data: { email_id: "re_in", from: "customer@acme.com" } }]));
 
     expect(uc.received.execute).toHaveBeenCalledWith({
+      emailId: "re_in",
       fromEmail: "customer@acme.com",
       replyBody: "hello",
       replyToMessageId: null,
@@ -119,6 +120,7 @@ describe("ResendEventsProcessor", () => {
     }]));
 
     expect(uc.received.execute).toHaveBeenCalledWith({
+      emailId: "re_in",
       fromEmail: "customer@acme.com",
       replyBody: "hello",
       replyToMessageId: id,
@@ -165,6 +167,7 @@ describe("ResendEventsProcessor", () => {
     await processor.process(makeJob([{ type: "email.received", created_at: "2024-01-01T00:00:00.000Z", data: { email_id: "re_in", from: "John Smith <john@acme.com>" } }]));
 
     expect(uc.received.execute).toHaveBeenCalledWith({
+      emailId: "re_in",
       fromEmail: "john@acme.com",
       replyBody: "hello",
       replyToMessageId: null,
@@ -178,7 +181,7 @@ describe("ResendEventsProcessor", () => {
     await processor.process(makeJob([{ type: "email.received", created_at: "2024-01-01T00:00:00.000Z", data: { email_id: "re_in", from: "customer@acme.com" } }]));
 
     expect(uc.fetcher.fetch).toHaveBeenCalledWith("re_in");
-    expect(uc.received.execute).toHaveBeenCalledWith({ fromEmail: "customer@acme.com", replyBody: "hello", replyToMessageId: null });
+    expect(uc.received.execute).toHaveBeenCalledWith({ emailId: "re_in", fromEmail: "customer@acme.com", replyBody: "hello", replyToMessageId: null });
   });
 
   it("derives plain text from html when text is null", async () => {

@@ -152,7 +152,12 @@ export class ResendEventsProcessor extends WorkerHost {
           this.config.get("RESEND_INBOUND_ADDRESS", { infer: true }),
           this.config.get("ENCRYPTION_KEY", { infer: true }),
         );
-        await this.handleReceived.execute({ fromEmail: senderEmail, replyBody, replyToMessageId });
+        await this.handleReceived.execute({
+          emailId: receivedEmailId,
+          fromEmail: senderEmail,
+          replyBody,
+          replyToMessageId,
+        });
         break;
       }
 

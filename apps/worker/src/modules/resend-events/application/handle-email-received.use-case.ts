@@ -5,10 +5,6 @@ import {
   RESEND_EVENTS_CUSTOMER_REPOSITORY,
 } from "../domain/resend-events-customer.repository";
 import {
-  type ResendEventsSequenceRunRepository,
-  RESEND_EVENTS_SEQUENCE_RUN_REPOSITORY,
-} from "../domain/resend-events-sequence-run.repository";
-import {
   type ResendEventsBusinessRepository,
   RESEND_EVENTS_BUSINESS_REPOSITORY,
 } from "../domain/resend-events-business.repository";
@@ -17,6 +13,11 @@ import {
   RESEND_EVENTS_MESSAGE_REPOSITORY,
 } from "../domain/resend-events-message.repository";
 import {
+  type InboundReplyEntry,
+  type InboundReplyRepository,
+  INBOUND_REPLY_REPOSITORY,
+} from "../domain/inbound-reply.repository";
+import {
   type EmailService,
   EMAIL_SERVICE,
 } from "../../message-send/domain/email.service";
@@ -24,10 +25,27 @@ import {
 const ALERTS_FROM = "Nudge <alerts@paynudge.net>";
 
 export interface HandleEmailReceivedInput {
+  /** Resend's id for the inbound email; the identity used to dedupe deliveries. */
+  emailId: string;
   fromEmail: string;
   replyBody: string;
   /** Message id from our signed Reply-To tag (`replies+<id>.<sig>@...`), or null. */
   replyToMessageId: string | null;
+}
+
+interface PendingAlert {
+  businessId: string;
+  companyName: string;
+  sequenceStopped: boolean;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 @Injectable()
@@ -37,22 +55,77 @@ export class HandleEmailReceivedUseCase {
   constructor(
     @Inject(RESEND_EVENTS_CUSTOMER_REPOSITORY)
     private readonly customerRepo: ResendEventsCustomerRepository,
-    @Inject(RESEND_EVENTS_SEQUENCE_RUN_REPOSITORY)
-    private readonly runRepo: ResendEventsSequenceRunRepository,
     @Inject(RESEND_EVENTS_BUSINESS_REPOSITORY)
     private readonly businessRepo: ResendEventsBusinessRepository,
     @Inject(RESEND_EVENTS_MESSAGE_REPOSITORY)
     private readonly messageRepo: ResendEventsMessageRepository,
+    @Inject(INBOUND_REPLY_REPOSITORY)
+    private readonly inboundRepo: InboundReplyRepository,
     @Inject(EMAIL_SERVICE)
     private readonly emailService: EmailService,
   ) {}
 
+  /**
+   * A reply is identified by its inbound email id, so a redelivery or retry is
+   * recognised while a genuinely new reply with the same words is not.
+   * Record + stop happen atomically with the claim; the owner alert follows
+   * and is tracked separately so a retry re-sends only a missing alert.
+   */
   async execute(input: HandleEmailReceivedInput): Promise<void> {
-    if (input.replyToMessageId) {
-      const handled = await this.handleTaggedReply(input, input.replyToMessageId);
-      if (handled) return;
+    const existing = await this.inboundRepo.findByEmailId(input.emailId);
+    if (existing.length > 0) {
+      this.logger.log({
+        msg: "Reply already recorded — only sending any missing owner alert",
+        event: "reply_duplicate",
+      });
+      await this.sendAlerts(
+        input,
+        existing.filter((row) => row.alertSentAt === null),
+      );
+      return;
     }
-    await this.handleUntaggedReply(input);
+
+    let matchedBy = "reply_tag";
+    let entries = input.replyToMessageId
+      ? await this.planTaggedReply(input, input.replyToMessageId)
+      : null;
+    if (!entries) {
+      matchedBy = "sender_address";
+      entries = await this.planUntaggedReply(input);
+    }
+
+    if (entries.length === 0) {
+      this.logger.warn({
+        msg: "No active runs found for reply sender — skipping",
+        event: "reply_no_active_runs",
+      });
+      return;
+    }
+
+    const outcome = await this.inboundRepo.commit({
+      emailId: input.emailId,
+      replyBody: input.replyBody,
+      repliedAt: new Date(),
+      stoppedReason: STOPPED_REASONS.CLIENT_REPLIED,
+      entries,
+    });
+    if (outcome === "duplicate") {
+      // A concurrent delivery won the claim and sends the alert.
+      this.logger.log({
+        msg: "Reply claimed by a concurrent delivery — skipping",
+        event: "reply_duplicate",
+      });
+      return;
+    }
+
+    this.logger.log({
+      msg: "Sequence runs stopped due to customer reply",
+      event: "client_replied",
+      matchedBy,
+      stoppedCount: entries.reduce((total, entry) => total + entry.runIds.length, 0),
+    });
+
+    await this.sendAlerts(input, entries);
   }
 
   /**
@@ -60,12 +133,12 @@ export class HandleEmailReceivedUseCase {
    * stop every active run for that customer in that business only: a client
    * who replied should not keep getting reminders on their other invoices,
    * and other businesses that bill the same client are untouched.
-   * Returns false when the tag is unknown, so the caller falls back.
+   * Returns null when the tag is unknown, so the caller falls back.
    */
-  private async handleTaggedReply(
+  private async planTaggedReply(
     input: HandleEmailReceivedInput,
     messageId: string,
-  ): Promise<boolean> {
+  ): Promise<InboundReplyEntry[] | null> {
     const target = await this.messageRepo.findReplyTarget(messageId);
     if (!target) {
       this.logger.warn({
@@ -73,7 +146,7 @@ export class HandleEmailReceivedUseCase {
         event: "reply_tag_unknown",
         messageId,
       });
-      return false;
+      return null;
     }
 
     if (target.recipientEmail?.toLowerCase() !== input.fromEmail.toLowerCase()) {
@@ -86,128 +159,90 @@ export class HandleEmailReceivedUseCase {
       });
     }
 
-    // A retried job must not record the reply or alert the owner twice.
-    if (target.replyBody === input.replyBody) {
-      this.logger.log({
-        msg: "Reply already recorded — skipping duplicate delivery",
-        event: "reply_duplicate",
-        messageId,
-        businessId: target.businessId,
-      });
-      return true;
-    }
-
     const runs = await this.customerRepo.findActiveRunsForCustomer(
       target.businessId,
       target.customerId,
     );
 
-    // Record and alert even with nothing active (already stopped, paused or
-    // completed): the owner still needs to know the client wrote back.
-    await this.recordReply({ id: target.messageId, businessId: target.businessId }, input);
-    for (const run of runs) {
-      await this.runRepo.stopRun(run.runId, run.businessId, STOPPED_REASONS.CLIENT_REPLIED);
-    }
-    await this.alertOwner(
-      target.businessId,
-      target.companyName,
-      input.fromEmail,
-      runs.length > 0,
-    );
-
-    this.logger.log({
-      msg: "Sequence runs stopped due to customer reply",
-      event: "client_replied",
-      matchedBy: "reply_tag",
-      businessId: target.businessId,
-      stoppedCount: runs.length,
-    });
-    return true;
+    // Even with nothing active (already stopped, paused or completed) the
+    // reply is recorded and the owner alerted: they need to know the client wrote back.
+    return [
+      {
+        businessId: target.businessId,
+        companyName: target.companyName,
+        messageIds: [target.messageId],
+        runIds: runs.map((run) => run.runId),
+        sequenceStopped: runs.length > 0,
+      },
+    ];
   }
 
   /** No usable tag (emails sent before tagging): match runs by sender address. */
-  private async handleUntaggedReply(input: HandleEmailReceivedInput): Promise<void> {
+  private async planUntaggedReply(input: HandleEmailReceivedInput): Promise<InboundReplyEntry[]> {
     const runs = await this.customerRepo.findActiveRunsByContactEmail(input.fromEmail);
-
-    if (runs.length === 0) {
-      this.logger.warn({
-        msg: "No active runs found for reply sender — skipping",
-        event: "reply_no_active_runs",
-      });
-      return;
-    }
+    const byBusiness = new Map<string, InboundReplyEntry>();
 
     for (const run of runs) {
+      let entry = byBusiness.get(run.businessId);
+      if (!entry) {
+        entry = {
+          businessId: run.businessId,
+          companyName: run.companyName,
+          messageIds: [],
+          runIds: [],
+          sequenceStopped: true,
+        };
+        byBusiness.set(run.businessId, entry);
+      }
+      entry.runIds.push(run.runId);
       // The run's latest sent email is the best guess at what they replied to.
-      // Message work happens before stopRun so it runs against an unambiguous
-      // run state. With no sent email we still stop and alert, without a draft.
+      // A run with no sent email is still stopped; there is just nothing to attach the reply to.
       const sentMessage = await this.messageRepo.findLatestSentEmailForRun(run.runId);
-      if (sentMessage?.replyBody === input.replyBody) {
-        this.logger.log({
-          msg: "Reply already recorded — skipping duplicate delivery",
-          event: "reply_duplicate",
-          runId: run.runId,
-          businessId: run.businessId,
-        });
-        continue;
-      }
-      if (sentMessage) {
-        await this.recordReply(sentMessage, input);
-      } else {
-        this.logger.warn({
-          msg: "Reply received for run with no sent email — skipping draft",
-          event: "reply_no_sent_email",
-          runId: run.runId,
-          businessId: run.businessId,
-        });
-      }
-
-      await this.runRepo.stopRun(run.runId, run.businessId, STOPPED_REASONS.CLIENT_REPLIED);
-      await this.alertOwner(run.businessId, run.companyName, input.fromEmail, true);
+      if (sentMessage) entry.messageIds.push(sentMessage.id);
     }
-
-    this.logger.log({
-      msg: "Sequence runs stopped due to customer reply",
-      event: "client_replied",
-      matchedBy: "sender_address",
-      stoppedCount: runs.length,
-    });
+    return [...byBusiness.values()];
   }
 
   /**
-   * Saves the reply on the message. No AI draft is generated: replying from
-   * inside Nudge is not at launch (re-enable with RD-13).
+   * Sends each owner alert and marks it sent. A failed send is left unmarked
+   * and rethrown after the rest were tried, so BullMQ retries and only the
+   * missing alerts go out.
    */
-  private async recordReply(
-    message: { id: string; businessId: string },
-    input: HandleEmailReceivedInput,
-  ): Promise<void> {
-    await this.messageRepo.markReplied(message.id, message.businessId, input.replyBody, new Date());
+  private async sendAlerts(input: HandleEmailReceivedInput, alerts: PendingAlert[]): Promise<void> {
+    let failed = false;
+    for (const alert of alerts) {
+      if (await this.sendAlert(input, alert)) {
+        await this.inboundRepo.markAlertSent(input.emailId, alert.businessId);
+      } else {
+        failed = true;
+      }
+    }
+    if (failed) throw new Error("Failed to send reply alert email");
   }
 
-  private async alertOwner(
-    businessId: string,
-    companyName: string,
-    fromEmail: string,
-    sequenceStopped: boolean,
-  ): Promise<void> {
-    const business = await this.businessRepo.findWithOwner(businessId);
-    if (!business) return;
+  /** True when nothing is left to send (sent, or the business has no owner to tell). */
+  private async sendAlert(input: HandleEmailReceivedInput, alert: PendingAlert): Promise<boolean> {
+    const business = await this.businessRepo.findWithOwner(alert.businessId);
+    if (!business) return true;
 
+    const company = escapeHtml(alert.companyName);
+    const from = escapeHtml(input.fromEmail);
     try {
       await this.emailService.send({
         from: ALERTS_FROM,
         to: business.ownerEmail,
-        subject: `${companyName} replied to your follow-up`,
-        html: `<p><strong>${companyName}</strong> replied to your follow-up email from <strong>${fromEmail}</strong>.${sequenceStopped ? " Their sequence has been stopped." : ""}</p><p>Log in to Nudge to view the reply and take next steps.</p>`,
+        subject: `${alert.companyName} replied to your follow-up`,
+        html: `<p><strong>${company}</strong> replied to your follow-up email from <strong>${from}</strong>.${alert.sequenceStopped ? " Their sequence has been stopped." : ""}</p><p>Log in to Nudge to view the reply and take next steps.</p>`,
       });
+      return true;
     } catch (err) {
       this.logger.error({
-        msg: "Failed to send reply alert email — continuing",
+        msg: "Failed to send reply alert email — will retry",
         event: "reply_alert_failed",
         error: err instanceof Error ? err.message : String(err),
-        businessId,
+        businessId: alert.businessId,
       });
+      return false;
     }
   }
 }
