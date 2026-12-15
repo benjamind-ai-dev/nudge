@@ -16,16 +16,23 @@
 //
 // Tests: pnpm test:security-review
 
+import { spawnSync } from "node:child_process";
+import { accessSync, constants, realpathSync } from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const OPERATORS = new Set(["&&", "||", ";", "|", "&", "\n", "(", ")", "`"]);
 
-/** Split a shell command into words and operators. Handles quotes and backslashes. */
+/**
+ * Split a shell command into words and operators. Handles quotes, backslashes,
+ * `#` comments and heredocs (their bodies are text, not commands).
+ */
 export function tokenize(command) {
   const tokens = [];
   let word = "";
   let inWord = false;
+  const heredocs = []; // pending delimiters: { word, stripTabs }
   const push = () => {
     if (inWord) tokens.push(word);
     word = "";
@@ -33,7 +40,40 @@ export function tokenize(command) {
   };
   for (let i = 0; i < command.length; i++) {
     const c = command[i];
-    if (c === "'") {
+    if (c === "\n" && heredocs.length) {
+      // Skip each pending heredoc's body, up to its delimiter line.
+      push();
+      tokens.push({ op: "\n" });
+      let pos = i + 1;
+      for (const h of heredocs) {
+        for (;;) {
+          if (pos >= command.length) break;
+          const end = command.indexOf("\n", pos);
+          const line = command.slice(pos, end === -1 ? undefined : end);
+          pos = end === -1 ? command.length : end + 1;
+          if ((h.stripTabs ? line.replace(/^\t+/, "") : line) === h.word) break;
+        }
+      }
+      heredocs.length = 0;
+      i = pos - 1;
+    } else if (c === "<" && command[i + 1] === "<" && command[i + 2] !== "<") {
+      // `<<WORD`, `<<-WORD`, `<<'WORD'`, `<<"WORD"`: a heredoc starts after this line.
+      push();
+      let j = i + 2;
+      const stripTabs = command[j] === "-";
+      if (stripTabs) j++;
+      while (command[j] === " " || command[j] === "\t") j++;
+      const m = command.slice(j).match(/^(?:'([^']*)'|"([^"]*)"|\\?([^\s;&|()<>]+))/);
+      if (m) {
+        heredocs.push({ word: m[1] ?? m[2] ?? m[3], stripTabs });
+        j += m[0].length;
+      }
+      i = j - 1;
+    } else if (c === "#" && !inWord) {
+      // A comment runs to the end of the line.
+      const end = command.indexOf("\n", i);
+      i = (end === -1 ? command.length : end) - 1;
+    } else if (c === "'") {
       const end = command.indexOf("'", i + 1);
       word += command.slice(i + 1, end === -1 ? undefined : end);
       inWord = true;
@@ -124,9 +164,24 @@ function skipsHooks(args) {
 }
 
 /** @returns {string|null} why the command is blocked */
-export function check(command) {
+export function check(command, cwd = "/") {
+  return analyze(command, cwd).reason;
+}
+
+/**
+ * @returns {{ reason: string|null, dirs: string[] }} why the command is blocked,
+ *   and the directories its `git commit`s run in
+ */
+export function analyze(command, startDir) {
+  const dirs = [];
+  const reason = walk(command, startDir, dirs);
+  return { reason, dirs };
+}
+
+function walk(command, startDir, dirs) {
   if (!command.includes("commit")) return null;
   let claudeCodeCleared = false;
+  let cwd = startDir;
 
   for (let words of segments(tokenize(command))) {
     let envCleared = false;
@@ -166,8 +221,18 @@ export function check(command) {
         break;
       }
     }
-    if (words.length === 0) continue;
+    if (words.length === 0) {
+      // Only assignments (`CLAUDECODE=0;`): the variable is already exported,
+      // so this changes it for every later command.
+      if (envCleared) claudeCodeCleared = true;
+      continue;
+    }
 
+    if (words[0] === "cd") {
+      const target = words[1] && words[1] !== "-" ? words[1].replace(/^~(?=$|\/)/, homedir()) : homedir();
+      cwd = path.resolve(cwd, target);
+      continue;
+    }
     if (words[0] === "unset" && words.includes("CLAUDECODE")) {
       claudeCodeCleared = true;
       continue;
@@ -178,30 +243,33 @@ export function check(command) {
       const c = words.findIndex((w, k) => k > 0 && /^-[a-zA-Z]*c[a-zA-Z]*$/.test(w));
       const script = c === -1 ? undefined : words.slice(c + 1).find((w) => !w.startsWith("-"));
       if (script) {
-        const inner = check(script);
+        const inner = walk(script, cwd, dirs);
         if (inner) return inner;
       }
       continue;
     }
     if (words[0] === "eval") {
-      const inner = check(words.slice(1).join(" "));
+      const inner = walk(words.slice(1).join(" "), cwd, dirs);
       if (inner) return inner;
       continue;
     }
     if (path.basename(words[0]) !== "git") continue;
 
+    let dir = cwd;
     let i = 1;
     while (i < words.length && words[i].startsWith("-")) {
       // An alias defined inline: `git -c alias.ci='commit -n' ci`.
       const alias = words[i] === "-c" ? words[i + 1]?.match(/^alias\.[^=]+=(.*)$/is) : null;
       if (alias) {
         const value = alias[1].trim();
-        const inner = check(value.startsWith("!") ? value.slice(1) : `git ${value}`);
+        const inner = walk(value.startsWith("!") ? value.slice(1) : `git ${value}`, dir, dirs);
         if (inner) return inner;
       }
+      if (words[i] === "-C") dir = path.resolve(dir, words[i + 1] ?? ".");
       i += GIT_OPTS_WITH_ARG.has(words[i]) ? 2 : 1;
     }
     if (words[i] !== "commit") continue;
+    dirs.push(dir);
 
     if (skipsHooks(words.slice(i + 1))) {
       return "--no-verify skips the security review (.githooks/pre-commit). Fix what it found, or split the commit if it is too big.";
@@ -213,18 +281,67 @@ export function check(command) {
   return null;
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+function gitOut(dir, args) {
+  const r = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8" });
+  return r.status === 0 ? r.stdout.trim() : null;
+}
+
+const real = (p) => {
+  try {
+    return realpathSync(p);
+  } catch {
+    return p;
+  }
+};
+
+/**
+ * Is the security review going to run for a commit in `dir`? Only checked for
+ * this project's checkouts (same git common dir or same origin as projectDir).
+ * @returns {string|null} why not
+ */
+export function hookProblem(dir, projectDir) {
+  const top = gitOut(dir, ["rev-parse", "--show-toplevel"]);
+  if (!top) return null; // not a repo: git itself will refuse
+  const sameCommon =
+    real(gitOut(dir, ["rev-parse", "--path-format=absolute", "--git-common-dir"]) ?? "a") ===
+    real(gitOut(projectDir, ["rev-parse", "--path-format=absolute", "--git-common-dir"]) ?? "b");
+  const origin = gitOut(dir, ["config", "--get", "remote.origin.url"]);
+  const sameOrigin = origin !== null && origin === gitOut(projectDir, ["config", "--get", "remote.origin.url"]);
+  if (!sameCommon && !sameOrigin) return null;
+
+  const own = path.join(top, ".githooks", "pre-commit");
+  try {
+    accessSync(own, constants.X_OK);
+  } catch {
+    return `the security review (.githooks/pre-commit) isn't in ${top}: this branch predates it. Merge main into the branch first, then commit.`;
+  }
+  const used = gitOut(dir, ["rev-parse", "--path-format=absolute", "--git-path", "hooks/pre-commit"]);
+  if (!used || real(path.dirname(used)) !== real(path.join(top, ".githooks"))) {
+    return `git in ${top} isn't using its own .githooks, so the security review wouldn't run. Run \`pnpm install\` there (or: git config core.hooksPath .githooks) and commit again.`;
+  }
+  return null;
+}
+
+if (process.argv[1] && real(fileURLToPath(import.meta.url)) === real(path.resolve(process.argv[1]))) {
   let raw = "";
   process.stdin.setEncoding("utf8");
   process.stdin.on("data", (d) => (raw += d));
   process.stdin.on("end", () => {
     let command = raw;
+    let cwd = "";
     try {
-      command = JSON.parse(raw)?.tool_input?.command ?? "";
+      const input = JSON.parse(raw);
+      command = input?.tool_input?.command ?? "";
+      cwd = typeof input?.cwd === "string" ? input.cwd : "";
     } catch {
       // not JSON: check the raw text
     }
-    const reason = check(String(command).replace(/\\\n/g, ""));
+    const projectDir = process.env.CLAUDE_PROJECT_DIR || process.cwd();
+    const found = analyze(String(command).replace(/\\\n/g, ""), cwd || projectDir);
+    let reason = found.reason;
+    for (const dir of found.dirs) {
+      reason ??= hookProblem(dir, projectDir);
+    }
     if (reason) {
       process.stderr.write(`Commit guard: ${reason}\n`);
       process.exitCode = 2;

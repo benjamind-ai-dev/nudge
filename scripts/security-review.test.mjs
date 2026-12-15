@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -269,7 +269,11 @@ test("pre-commit hook: the real committed reviewer runs and fails closed", () =>
     g("commit", "-q", "-m", "reviewer");
     writeFileSync(path.join(dir, "x.ts"), "X\n");
     g("add", "x.ts");
-    const noClaudePath = [path.dirname(process.execPath), "/usr/bin", "/bin"].join(":");
+    // Only node from its own dir: a global `claude` (nvm, Volta) often sits next to it.
+    const binDir = path.join(dir, ".bin");
+    mkdirSync(binDir);
+    symlinkSync(process.execPath, path.join(binDir, "node"));
+    const noClaudePath = [binDir, "/usr/bin", "/bin"].join(":");
     const r = spawnSync("bash", [path.join(ROOT, ".githooks", "pre-commit")], {
       cwd: dir,
       env: { ...process.env, CLAUDECODE: "1", PATH: noClaudePath },

@@ -1,10 +1,12 @@
 // Tests for commit-tripwire.mjs. Run: pnpm test:security-review
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { check } from "./commit-tripwire.mjs";
+import { analyze, check, hookProblem } from "./commit-tripwire.mjs";
 
 const blocks = [
   "git commit --no-verify -m x",
@@ -36,6 +38,9 @@ const blocks = [
   "echo `git commit -n -m x`",
   "git -c alias.ci='commit -n' ci -m x",
   "git -c alias.ci='!git commit --no-verify' ci",
+  "CLAUDECODE=0; git commit -m x",
+  "CLAUDECODE= && git commit -m x",
+  "cat <<EOF\nhello\nEOF\ngit commit -n -m x",
 ];
 
 const allows = [
@@ -62,6 +67,12 @@ const allows = [
   "if git diff --cached --quiet; then :; else git commit -m wip; fi",
   "git -c alias.ci='commit -v' ci -m x",
   "bash -lc 'git commit -m x'",
+  "git commit -F - <<EOF\nfix\n\ngit commit -n is blocked now\nunset CLAUDECODE too\nEOF",
+  "git commit -F - <<'EOF'\ngit commit --no-verify\nEOF",
+  "git commit -F - <<-EOF\n\tgit commit -n\n\tEOF",
+  "git commit -m x # --no-verify",
+  "# git commit --no-verify\ngit commit -m x",
+  "CLAUDECODE=1; git commit -m x",
 ];
 
 test("blocks commits that skip the security review", () => {
@@ -72,10 +83,55 @@ test("allows normal commits and text that only mentions the flags", () => {
   for (const cmd of allows) assert.equal(check(cmd), null, `should allow: ${cmd}`);
 });
 
+test("knows which directory each commit runs in", () => {
+  assert.deepEqual(analyze("git commit -m x", "/repo").dirs, ["/repo"]);
+  assert.deepEqual(analyze("cd apps/web && git commit -m x", "/repo").dirs, ["/repo/apps/web"]);
+  assert.deepEqual(analyze("git -C ../other commit -m x", "/repo").dirs, ["/other"]);
+  assert.deepEqual(analyze("bash -c 'cd /w && git commit -m x'", "/repo").dirs, ["/w"]);
+  assert.deepEqual(analyze("git log", "/repo").dirs, []);
+});
+
+function makeRepo() {
+  const dir = mkdtempSync(path.join(tmpdir(), "tripwire-test-"));
+  const g = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" });
+  g("init", "-q", "-b", "main");
+  return { dir, g, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+test("hookProblem: refuses a checkout of this project where the review would not run", () => {
+  const project = makeRepo();
+  const other = makeRepo();
+  try {
+    // No .githooks/pre-commit: a branch from before the review.
+    assert.match(hookProblem(project.dir, project.dir), /predates it/);
+
+    mkdirSync(path.join(project.dir, ".githooks"));
+    writeFileSync(path.join(project.dir, ".githooks", "pre-commit"), "#!/bin/bash\n");
+    chmodSync(path.join(project.dir, ".githooks", "pre-commit"), 0o755);
+    // The file is there, but git isn't pointed at it.
+    assert.match(hookProblem(project.dir, project.dir), /isn't using its own .githooks/);
+
+    project.g("config", "core.hooksPath", ".githooks");
+    assert.equal(hookProblem(project.dir, project.dir), null);
+    assert.equal(hookProblem(path.join(project.dir, ".githooks"), project.dir), null); // from a subdir
+
+    // Another repo (different project), or not a repo at all: not our business.
+    assert.equal(hookProblem(other.dir, project.dir), null);
+    assert.equal(hookProblem(tmpdir(), project.dir), null);
+  } finally {
+    project.cleanup();
+    other.cleanup();
+  }
+});
+
 test("as a hook: exit 2 with the reason on a block, silent otherwise", () => {
   const hook = path.join(path.dirname(fileURLToPath(import.meta.url)), "commit-tripwire.mjs");
   const run = (command) =>
-    spawnSync("node", [hook], { input: JSON.stringify({ tool_input: { command } }), encoding: "utf8" });
+    spawnSync("node", [hook], {
+      input: JSON.stringify({ cwd: tmpdir(), tool_input: { command } }),
+      env: { ...process.env, CLAUDE_PROJECT_DIR: tmpdir() },
+      encoding: "utf8",
+    });
   const blocked = run("git commit --no-verify -m x");
   assert.equal(blocked.status, 2);
   assert.match(blocked.stderr, /Commit guard: --no-verify/);
