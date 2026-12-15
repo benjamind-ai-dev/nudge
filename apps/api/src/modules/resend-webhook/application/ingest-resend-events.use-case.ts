@@ -46,12 +46,20 @@ export class IngestResendEventsUseCase {
       throw new DuplicateResendBatchError(idempotencyKey);
     }
 
-    await this.queue.add(RESEND_EVENTS_JOB_NAME, { payload: input.events }, {
-      attempts: 3,
-      backoff: { type: "exponential", delay: 5_000 },
-      removeOnComplete: 100,
-      removeOnFail: 500,
-    });
+    // One job per event so a failure retries only that event. ~2h of retries
+    // (30s doubling, 9 attempts) lets owner alerts survive a Resend outage.
+    await this.queue.addBulk(
+      input.events.map((event) => ({
+        name: RESEND_EVENTS_JOB_NAME,
+        data: { payload: [event] },
+        opts: {
+          attempts: 9,
+          backoff: { type: "exponential", delay: 30_000 },
+          removeOnComplete: 100,
+          removeOnFail: 500,
+        },
+      })),
+    );
 
     this.logger.log({
       msg: "Resend events batch enqueued",

@@ -77,6 +77,7 @@ model Business {
   messages          Message[]
   weeklySummaries   WeeklySummary[]
   templates         Template[]
+  inboundReplies    InboundReply[]
 
   @@map("businesses")
 }
@@ -325,6 +326,29 @@ model Message {
   @@index([businessId, sentAt], map: "idx_messages_business_sent")
   @@index([externalMessageId], map: "idx_messages_external")
   @@map("messages")
+}
+
+// ---------------------------------------------------------------------------
+// inbound_replies: one row per (Resend inbound email, business) the reply
+// reached. Written in the same transaction that records the reply and stops
+// the runs, so a row means "recorded and stopped"; alert_sent_at tracks the
+// owner alert separately so a retry only re-sends a missing one.
+// ---------------------------------------------------------------------------
+model InboundReply {
+  emailId         String    @map("email_id") @db.VarChar(255)
+  businessId      String    @map("business_id") @db.Uuid
+  companyName     String    @map("company_name") @db.VarChar(255)
+  sequenceStopped Boolean   @map("sequence_stopped")
+  replyBody       String    @map("reply_body") @db.Text
+  alertSentAt     DateTime? @map("alert_sent_at") @db.Timestamptz
+  alertClaimedAt  DateTime? @map("alert_claimed_at") @db.Timestamptz
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@id([emailId, businessId])
+  @@index([businessId], map: "idx_inbound_replies_business")
+  @@map("inbound_replies")
 }
 
 // ---------------------------------------------------------------------------
