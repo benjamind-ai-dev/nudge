@@ -1,6 +1,6 @@
 import { SignUp } from "@clerk/clerk-react";
 import { OnboardingBrandPanel } from "../components/onboarding-brand-panel";
-import { Logo } from "../components/sidebar";
+import { Logo } from "../components/logo";
 import { BackToMarketingLink } from "../components/back-to-marketing-link";
 import { clerkAppearance } from "../lib/clerk-appearance";
 

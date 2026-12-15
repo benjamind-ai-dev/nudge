@@ -15,6 +15,15 @@ function applyTheme(effective: "light" | "dark") {
   } else {
     el.classList.remove("dark");
   }
+  syncThemeColor();
+}
+
+/** Browser-chrome color follows the page background token (no duplicated hex). */
+function syncThemeColor() {
+  const bg = getComputedStyle(document.documentElement).getPropertyValue("--background").trim();
+  if (bg) {
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", bg);
+  }
 }
 
 export function useApplyTheme() {

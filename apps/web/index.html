@@ -5,8 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Nudge</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="theme-color" content="#f8f8f6" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#151514" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="" />
     <!-- Anti-FOUC: resolve theme before React mounts -->
     <script>
       (function () {
@@ -26,6 +25,15 @@
           if (isDark) {
             document.documentElement.classList.add("dark");
           }
+          // The stylesheet isn't loaded yet; copy --background into theme-color
+          // once it is (use-apply-theme.ts keeps it in sync after that).
+          window.addEventListener("load", function () {
+            var bg = getComputedStyle(document.documentElement)
+              .getPropertyValue("--background")
+              .trim();
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (bg && meta) meta.setAttribute("content", bg);
+          });
         } catch (e) {
           // If anything fails, leave the default (light / no dark class).
         }
