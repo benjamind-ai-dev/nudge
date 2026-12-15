@@ -30,6 +30,8 @@ const mkSummary = (over: Partial<SequenceSummary> = {}): SequenceSummary => ({
   activeRuns: 0,
   inUse: false,
   inUseReason: null,
+  isDefault: false,
+  customerCount: 0,
   relationshipTier: null,
   createdAt: new Date("2026-01-01"),
   updatedAt: new Date("2026-01-01"),
@@ -74,6 +76,8 @@ const createMockRepo = (overrides: Partial<SequenceRepository> = {}): SequenceRe
   resumeSequencePausedRuns: jest.fn().mockResolvedValue(0),
   stopRunsForCustomerOnSequence: jest.fn().mockResolvedValue(0),
   clearCustomerOverrideIfPointsHere: jest.fn().mockResolvedValue(false),
+  setDefault: jest.fn(),
+  isDefaultSequence: jest.fn().mockResolvedValue(false),
   ...overrides,
 });
 
@@ -97,8 +101,30 @@ describe("CreateSequenceUseCase", () => {
 
     const result = await useCase.execute("biz-1", { name: "Simple" });
 
-    expect(repo.create).toHaveBeenCalledWith({ businessId: "biz-1", name: "Simple" });
+    expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ businessId: "biz-1", name: "Simple" }));
     expect(result).toMatchObject({ name: "Follow-Up" });
+  });
+
+  it("makes a business's first follow-up its default, whatever its step count", async () => {
+    const repo = createMockRepo({ countByBusiness: jest.fn().mockResolvedValue(0) });
+    const useCase = new CreateSequenceUseCase(repo, createMockTierRepo(), makeEntitlements());
+
+    await useCase.execute("biz-1", { name: "First" });
+    await useCase.execute("biz-1", { name: "First with steps", steps: [mkStep(1)] });
+
+    expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ isDefault: true }));
+    expect(repo.createWithSteps).toHaveBeenCalledWith(expect.objectContaining({ isDefault: true }));
+  });
+
+  it("does not make later follow-ups the default (with or without steps)", async () => {
+    const repo = createMockRepo({ countByBusiness: jest.fn().mockResolvedValue(1) });
+    const useCase = new CreateSequenceUseCase(repo, createMockTierRepo(), makeEntitlements());
+
+    await useCase.execute("biz-1", { name: "Second" });
+    await useCase.execute("biz-1", { name: "Third", steps: [mkStep(1)] });
+
+    expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ isDefault: false }));
+    expect(repo.createWithSteps).toHaveBeenCalledWith(expect.objectContaining({ isDefault: false }));
   });
 
   it("creates a sequence with steps when steps are provided", async () => {

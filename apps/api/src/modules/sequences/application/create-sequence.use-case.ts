@@ -55,11 +55,17 @@ export class CreateSequenceUseCase {
       await this.assertTierBelongsToBusiness(input.relationshipTierId, businessId);
     }
 
+    // At most one default per business: a business's first follow-up (no sequences yet) is
+    // created as the default. A concurrent first create that loses the unique index retries as
+    // a normal follow-up in the repository.
+    const isDefault = count === 0;
+
     if (steps.length > 0) {
       return this.repo.createWithSteps({
         businessId,
         name: input.name,
         relationshipTierId: input.relationshipTierId,
+        isDefault,
         steps,
       });
     }
@@ -68,6 +74,7 @@ export class CreateSequenceUseCase {
       businessId,
       name: input.name,
       relationshipTierId: input.relationshipTierId,
+      isDefault,
     });
   }
 

@@ -11,7 +11,14 @@ import type {
   ReplaceSequenceData,
 } from "../domain/sequence.repository";
 import type { SequenceSummary, SequenceStep, SequenceWithSteps } from "../domain/sequence.entity";
-import { SequenceNotFoundError, SequenceStepNotFoundError } from "../domain/sequence.errors";
+import {
+  CannotDefaultEmptySequenceError,
+  CannotDefaultPausedSequenceError,
+  DefaultSequenceCannotBeDeletedError,
+  SequenceInUseError,
+  SequenceNotFoundError,
+  SequenceStepNotFoundError,
+} from "../domain/sequence.errors";
 
 const STEP_SELECT = {
   id: true,
@@ -34,6 +41,7 @@ const SUMMARY_SELECT = {
   businessId: true,
   name: true,
   isActive: true,
+  isDefault: true,
   createdAt: true,
   updatedAt: true,
   _count: {
@@ -41,9 +49,12 @@ const SUMMARY_SELECT = {
       steps: true,
       runs: { where: { status: SEQUENCE_RUN_STATUSES.ACTIVE } },
       tiersUsingAsDefault: true,
-      customersUsingAsOverride: true,
+      // Only active customers count towards the number shown on the follow-up.
+      customersUsingAsOverride: { where: { isActive: true } },
     },
   },
+  // Existence check for "assigned": any customer (active or not) blocks deletion.
+  customersUsingAsOverride: { select: { id: true }, take: 1 },
   runs: { select: { id: true }, take: 1 },
   relationshipTier: {
     select: { id: true, name: true },
@@ -85,15 +96,17 @@ function toSummary(row: {
   businessId: string;
   name: string;
   isActive: boolean;
+  isDefault: boolean;
   createdAt: Date;
   updatedAt: Date;
   _count: { steps: number; runs: number; tiersUsingAsDefault: number; customersUsingAsOverride: number };
   runs: { id: string }[];
+  customersUsingAsOverride: { id: string }[];
   relationshipTier: { id: string; name: string } | null;
 }): SequenceSummary {
   const activeRuns = row._count.runs;
   const hasAnyRun = row.runs.length > 0;
-  const assigned = row._count.tiersUsingAsDefault > 0 || row._count.customersUsingAsOverride > 0;
+  const assigned = row._count.tiersUsingAsDefault > 0 || row.customersUsingAsOverride.length > 0;
   const inUseReason: SequenceSummary["inUseReason"] =
     activeRuns > 0 ? "running" : assigned ? "assigned" : hasAnyRun ? "history" : null;
   return {
@@ -101,6 +114,8 @@ function toSummary(row: {
     businessId: row.businessId,
     name: row.name,
     isActive: row.isActive,
+    isDefault: row.isDefault,
+    customerCount: row._count.customersUsingAsOverride,
     stepCount: row._count.steps,
     activeRuns,
     inUse: inUseReason !== null,
@@ -111,6 +126,26 @@ function toSummary(row: {
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return typeof error === "object" && error !== null && (error as { code?: unknown }).code === "P2002";
+}
+
+/**
+ * Two creates racing on a business with no sequences can both ask to be the default; the
+ * partial unique index lets one win. The loser retries as a normal (non-default) follow-up.
+ */
+async function withDefaultFallback<T>(
+  isDefault: boolean | undefined,
+  run: (isDefault: boolean | undefined) => Promise<T>,
+): Promise<T> {
+  try {
+    return await run(isDefault);
+  } catch (error) {
+    if (isDefault === true && isUniqueViolation(error)) return run(false);
+    throw error;
+  }
 }
 
 @Injectable()
@@ -146,42 +181,48 @@ export class PrismaSequenceRepository implements SequenceRepository {
   }
 
   async create(data: CreateSequenceData): Promise<SequenceSummary> {
-    const row = await this.prisma.sequence.create({
-      data: {
-        businessId: data.businessId,
-        name: data.name,
-        ...(data.relationshipTierId !== undefined && { relationshipTierId: data.relationshipTierId }),
-      },
-      select: SUMMARY_SELECT,
-    });
+    const row = await withDefaultFallback(data.isDefault, (isDefault) =>
+      this.prisma.sequence.create({
+        data: {
+          businessId: data.businessId,
+          name: data.name,
+          ...(isDefault === true && { isDefault: true }),
+          ...(data.relationshipTierId !== undefined && { relationshipTierId: data.relationshipTierId }),
+        },
+        select: SUMMARY_SELECT,
+      }),
+    );
     return toSummary(row);
   }
 
   async createWithSteps(data: CreateSequenceData & { steps: CreateStepData[] }): Promise<SequenceWithSteps> {
-    const row = await this.prisma.sequence.create({
-      data: {
-        businessId: data.businessId,
-        name: data.name,
-        ...(data.relationshipTierId !== undefined && { relationshipTierId: data.relationshipTierId }),
-        steps: {
-          create: data.steps.map((s) => ({
-            templateId: s.templateId ?? null,
-            stepOrder: s.stepOrder,
-            delayDays: s.delayDays,
-            channel: s.channel,
-            subjectTemplate: s.subjectTemplate ?? null,
-            bodyTemplate: s.bodyTemplate,
-            smsBodyTemplate: s.smsBodyTemplate ?? null,
-            isOwnerAlert: s.isOwnerAlert ?? false,
-            includePaymentLink: s.includePaymentLink ?? true,
-          })),
+    const row = await withDefaultFallback(data.isDefault, (isDefault) =>
+      this.prisma.sequence.create({
+        data: {
+          businessId: data.businessId,
+          name: data.name,
+          ...(isDefault === true && { isDefault: true }),
+          ...(data.relationshipTierId !== undefined && { relationshipTierId: data.relationshipTierId }),
+          steps: {
+            create: data.steps.map((s) => ({
+              templateId: s.templateId ?? null,
+              stepOrder: s.stepOrder,
+              delayDays: s.delayDays,
+              channel: s.channel,
+              subjectTemplate: s.subjectTemplate ?? null,
+              bodyTemplate: s.bodyTemplate,
+              smsBodyTemplate: s.smsBodyTemplate ?? null,
+              isOwnerAlert: s.isOwnerAlert ?? false,
+              includePaymentLink: s.includePaymentLink ?? true,
+            })),
+          },
         },
-      },
-      select: {
-        ...SUMMARY_SELECT,
-        steps: { select: STEP_SELECT, orderBy: { stepOrder: "asc" } },
-      },
-    });
+        select: {
+          ...SUMMARY_SELECT,
+          steps: { select: STEP_SELECT, orderBy: { stepOrder: "asc" } },
+        },
+      }),
+    );
     return {
       ...toSummary(row),
       steps: row.steps.map(toStep),
@@ -271,7 +312,55 @@ export class PrismaSequenceRepository implements SequenceRepository {
   async delete(id: string, businessId: string): Promise<void> {
     const existing = await this.prisma.sequence.findFirst({ where: { id, businessId }, select: { id: true } });
     if (!existing) throw new SequenceNotFoundError(id);
-    await this.prisma.sequence.deleteMany({ where: { id, businessId } });
+    // isDefault: false in the where clause so a default can never be deleted, even if it became
+    // the default after the use case's check.
+    const { count } = await this.prisma.sequence.deleteMany({ where: { id, businessId, isDefault: false } });
+    if (count > 0) return;
+
+    // Nothing deleted: re-read to tell "gone meanwhile" from "is the default" from "stopped being
+    // the default mid-delete" (set-default moved it away between our check and the delete).
+    const row = await this.prisma.sequence.findFirst({ where: { id, businessId }, select: { isDefault: true } });
+    if (!row) throw new SequenceNotFoundError(id);
+    if (row.isDefault) throw new DefaultSequenceCannotBeDeletedError(id);
+
+    // Retry once; never return normally without having deleted the row.
+    const retry = await this.prisma.sequence.deleteMany({
+      where: { id, businessId, isDefault: false },
+    });
+    if (retry.count === 0) throw new SequenceInUseError(id);
+  }
+
+  async setDefault(id: string, businessId: string): Promise<SequenceSummary> {
+    return this.prisma.$transaction(async (tx) => {
+      // Serialize concurrent set-default calls for this business: the second waits for the
+      // first to commit, then runs its own unset/set (last writer wins, no unique violation).
+      await tx.$queryRaw`SELECT id FROM businesses WHERE id = ${businessId}::uuid FOR UPDATE`;
+      const existing = await tx.sequence.findFirst({
+        where: { id, businessId },
+        select: { id: true, isActive: true, _count: { select: { steps: true } } },
+      });
+      if (!existing) throw new SequenceNotFoundError(id);
+      // Re-checked under the lock: it may have been paused or emptied since the use case looked.
+      if (!existing.isActive) throw new CannotDefaultPausedSequenceError(id);
+      if (existing._count.steps === 0) throw new CannotDefaultEmptySequenceError(id);
+      // Unset first: the partial unique index allows only one default per business.
+      await tx.sequence.updateMany({
+        where: { businessId, isDefault: true, id: { not: id } },
+        data: { isDefault: false },
+      });
+      await tx.sequence.updateMany({ where: { id, businessId }, data: { isDefault: true } });
+      const row = await tx.sequence.findFirst({ where: { id, businessId }, select: SUMMARY_SELECT });
+      if (!row) throw new SequenceNotFoundError(id);
+      return toSummary(row);
+    });
+  }
+
+  async isDefaultSequence(id: string, businessId: string): Promise<boolean> {
+    const row = await this.prisma.sequence.findFirst({
+      where: { id, businessId },
+      select: { isDefault: true },
+    });
+    return row?.isDefault === true;
   }
 
   async isReferencedByTierOrCustomer(id: string, businessId: string): Promise<boolean> {

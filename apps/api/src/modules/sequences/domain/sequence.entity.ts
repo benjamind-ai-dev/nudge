@@ -28,6 +28,10 @@ export interface SequenceSummary {
   businessId: string;
   name: string;
   isActive: boolean;
+  /** The business's default follow-up: used by every customer without an override. */
+  isDefault: boolean;
+  /** Customers whose override (`customer.sequenceId`) points at this follow-up. */
+  customerCount: number;
   stepCount: number;
   activeRuns: number;
   inUse: boolean;

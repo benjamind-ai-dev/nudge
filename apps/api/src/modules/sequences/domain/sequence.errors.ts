@@ -28,6 +28,35 @@ export class SequenceInUseError extends DomainError {
   }
 }
 
+export class DefaultSequenceCannotBeDeletedError extends DomainError {
+  readonly httpStatus = 409;
+
+  constructor(public readonly sequenceId: string) {
+    super(
+      "This is your default follow-up and can't be deleted. Make another follow-up the default first.",
+    );
+    this.name = "DefaultSequenceCannotBeDeletedError";
+  }
+}
+
+export class CannotDefaultPausedSequenceError extends DomainError {
+  readonly httpStatus = 409;
+
+  constructor(public readonly sequenceId: string) {
+    super("This follow-up is paused. Turn it on before making it the default.");
+    this.name = "CannotDefaultPausedSequenceError";
+  }
+}
+
+export class CannotDefaultEmptySequenceError extends DomainError {
+  readonly httpStatus = 409;
+
+  constructor(public readonly sequenceId: string) {
+    super("This follow-up has no emails yet. Add at least one before making it the default.");
+    this.name = "CannotDefaultEmptySequenceError";
+  }
+}
+
 export class SequenceHasRunsError extends DomainError {
   readonly httpStatus = 409;
 

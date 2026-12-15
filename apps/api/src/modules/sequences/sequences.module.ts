@@ -19,6 +19,7 @@ import { AttachCustomerUseCase } from "./application/attach-customer.use-case";
 import { DetachCustomerUseCase } from "./application/detach-customer.use-case";
 import { PauseSequenceUseCase } from "./application/pause-sequence.use-case";
 import { ActivateSequenceUseCase } from "./application/activate-sequence.use-case";
+import { SetDefaultSequenceUseCase } from "./application/set-default-sequence.use-case";
 import { SequencesController } from "./sequences.controller";
 import { RELATIONSHIP_TIER_REPOSITORY } from "../relationship-tiers/domain/relationship-tier.repository";
 import { PrismaRelationshipTierRepository } from "../relationship-tiers/infrastructure/prisma-relationship-tier.repository";
@@ -46,6 +47,7 @@ import { HandlebarsTemplateService } from "../../common/template/handlebars-temp
     DetachCustomerUseCase,
     PauseSequenceUseCase,
     ActivateSequenceUseCase,
+    SetDefaultSequenceUseCase,
     { provide: SEQUENCE_REPOSITORY, useClass: PrismaSequenceRepository },
     { provide: ENROLLMENT_REPOSITORY, useClass: PrismaEnrollmentRepository },
     { provide: RELATIONSHIP_TIER_REPOSITORY, useClass: PrismaRelationshipTierRepository },
