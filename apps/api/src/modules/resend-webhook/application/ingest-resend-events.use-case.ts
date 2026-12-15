@@ -10,6 +10,20 @@ import { DuplicateResendBatchError } from "../domain/resend-webhook.errors";
 const IDEMPOTENCY_TTL_SECONDS = 86_400;
 const RESEND_EVENTS_JOB_NAME = "process-resend-events";
 
+/**
+ * A batch holding a single inbound reply is keyed by Resend's email id so a
+ * re-delivery collapses into one job. BullMQ custom ids must not contain ":".
+ */
+function inboundJobId(events: unknown[]): string | undefined {
+  if (events.length !== 1) return undefined;
+  const event = events[0] as { type?: unknown; data?: { email_id?: unknown } } | null;
+  const emailId = event?.data?.email_id;
+  if (event?.type !== "email.received" || typeof emailId !== "string" || !emailId) {
+    return undefined;
+  }
+  return `resend-inbound-${emailId}`;
+}
+
 export interface IngestResendEventsInput {
   events: unknown[];
   rawBody: Buffer;
@@ -51,6 +65,7 @@ export class IngestResendEventsUseCase {
       backoff: { type: "exponential", delay: 5_000 },
       removeOnComplete: 100,
       removeOnFail: 500,
+      jobId: inboundJobId(input.events),
     });
 
     this.logger.log({

@@ -53,4 +53,28 @@ describe("IngestResendEventsUseCase", () => {
     expect(firstKey).toBe(secondKey);
     expect(firstKey).toMatch(/^resend:batch:[a-f0-9]{64}$/);
   });
+
+  it("sets a deterministic jobId from the inbound email id for email.received", async () => {
+    const received = [{ type: "email.received", created_at: "2024-01-01T00:00:00.000Z", data: { email_id: "re_in_1" } }];
+    const queue = makeQueue();
+    const useCase = new IngestResendEventsUseCase(makeRedis("OK") as unknown as Redis, queue as unknown as Queue);
+
+    await useCase.execute({ events: received, rawBody: Buffer.from(JSON.stringify(received)) });
+
+    expect(queue.add).toHaveBeenCalledWith(
+      "process-resend-events",
+      { payload: received },
+      expect.objectContaining({ jobId: "resend-inbound-re_in_1" }),
+    );
+  });
+
+  it("leaves jobId unset for non-inbound events", async () => {
+    const queue = makeQueue();
+    const useCase = new IngestResendEventsUseCase(makeRedis("OK") as unknown as Redis, queue as unknown as Queue);
+
+    await useCase.execute({ events, rawBody });
+
+    const opts = (queue.add as jest.Mock).mock.calls[0][2] as { jobId?: string };
+    expect(opts.jobId).toBeUndefined();
+  });
 });

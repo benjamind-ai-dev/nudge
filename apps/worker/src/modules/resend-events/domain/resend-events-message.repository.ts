@@ -19,6 +19,8 @@ export interface MessageRecord {
 export interface SentEmailMessage {
   id: string;
   businessId: string;
+  /** Reply already recorded on this message; used to spot duplicate deliveries. */
+  replyBody: string | null;
 }
 
 /** The outbound email a tagged reply points at, with its run's state. */
@@ -28,6 +30,7 @@ export interface ReplyTarget {
   customerId: string;
   companyName: string;
   recipientEmail: string | null;
+  replyBody: string | null;
 }
 
 export interface ResendEventsMessageRepository {

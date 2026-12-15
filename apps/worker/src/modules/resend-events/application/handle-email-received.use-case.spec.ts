@@ -6,7 +6,6 @@ import type {
   ReplyTarget,
   ResendEventsMessageRepository,
 } from "../domain/resend-events-message.repository";
-import type { AiDraftProducer } from "../domain/ai-draft.producer";
 import type { EmailService } from "../../message-send/domain/email.service";
 
 const TAGGED_ID = "3f2b8c1e-9d4a-4e6f-8b2a-1c3d5e7f9a0b";
@@ -18,6 +17,7 @@ function replyTarget(overrides: Partial<ReplyTarget> = {}): ReplyTarget {
     customerId: "cust-A",
     companyName: "Midwest Plastics",
     recipientEmail: "john@midwest.example.com",
+    replyBody: null,
     ...overrides,
   };
 }
@@ -25,10 +25,9 @@ function replyTarget(overrides: Partial<ReplyTarget> = {}): ReplyTarget {
 function makeDeps(overrides: {
   runs?: Array<{ runId: string; businessId: string; companyName: string }>;
   customerRuns?: Array<{ runId: string; businessId: string; companyName: string }>;
-  sentMessage?: { id: string; businessId: string } | null;
+  sentMessage?: { id: string; businessId: string; replyBody: string | null } | null;
   replyTarget?: ReplyTarget | null;
   ownerEmail?: string | null;
-  enqueueRejects?: Error;
   sendRejects?: Error;
 } = {}) {
   const customerRepo: jest.Mocked<ResendEventsCustomerRepository> = {
@@ -57,11 +56,6 @@ function makeDeps(overrides: {
       .mockResolvedValue(overrides.sentMessage === undefined ? { id: "msg-1", businessId: "biz-1" } : overrides.sentMessage),
     markReplied: jest.fn().mockResolvedValue(undefined),
   };
-  const aiDraftProducer: jest.Mocked<AiDraftProducer> = {
-    enqueue: overrides.enqueueRejects
-      ? jest.fn().mockRejectedValue(overrides.enqueueRejects)
-      : jest.fn().mockResolvedValue(undefined),
-  };
   const emailService: jest.Mocked<EmailService> = {
     send: overrides.sendRejects
       ? jest.fn().mockRejectedValue(overrides.sendRejects)
@@ -73,11 +67,10 @@ function makeDeps(overrides: {
     runRepo,
     businessRepo,
     messageRepo,
-    aiDraftProducer,
     emailService,
   );
 
-  return { uc, customerRepo, runRepo, businessRepo, messageRepo, aiDraftProducer, emailService };
+  return { uc, customerRepo, runRepo, businessRepo, messageRepo, emailService };
 }
 
 describe("HandleEmailReceivedUseCase", () => {
@@ -114,7 +107,6 @@ describe("HandleEmailReceivedUseCase", () => {
         "paying friday",
         expect.any(Date),
       );
-      expect(deps.aiDraftProducer.enqueue).toHaveBeenCalledWith(TAGGED_ID, "biz-A");
       expect(deps.messageRepo.findLatestSentEmailForRun).not.toHaveBeenCalled();
       expect(deps.businessRepo.findWithOwner).toHaveBeenCalledWith("biz-A");
       expect(deps.emailService.send).toHaveBeenCalledTimes(1);
@@ -135,7 +127,7 @@ describe("HandleEmailReceivedUseCase", () => {
       expect(deps.runRepo.stopRun).toHaveBeenCalledWith("run-A1", "biz-A", "client_replied");
     });
 
-    it("does nothing when the customer has no active runs left (no fallback, no alert)", async () => {
+    it("records the reply and alerts the owner when the customer has no active runs (no run changes)", async () => {
       const deps = makeDeps({
         replyTarget: replyTarget(),
         customerRuns: [],
@@ -148,8 +140,29 @@ describe("HandleEmailReceivedUseCase", () => {
         replyToMessageId: TAGGED_ID,
       });
 
+      expect(deps.messageRepo.markReplied).toHaveBeenCalledWith(TAGGED_ID, "biz-A", "thanks", expect.any(Date));
       expect(deps.runRepo.stopRun).not.toHaveBeenCalled();
+      expect(deps.runRepo.pauseRun).not.toHaveBeenCalled();
       expect(deps.customerRepo.findActiveRunsByContactEmail).not.toHaveBeenCalled();
+      expect(deps.emailService.send).toHaveBeenCalledTimes(1);
+      const sent = deps.emailService.send.mock.calls[0][0];
+      expect(sent.html).not.toContain("has been stopped");
+    });
+
+    it("is a no-op on duplicate delivery: no second record, stop or alert", async () => {
+      const deps = makeDeps({
+        replyTarget: replyTarget({ replyBody: "paying friday" }),
+        customerRuns: [{ runId: "run-A1", businessId: "biz-A", companyName: "Midwest Plastics" }],
+      });
+
+      await deps.uc.execute({
+        fromEmail: "john@midwest.example.com",
+        replyBody: "paying friday",
+        replyToMessageId: TAGGED_ID,
+      });
+
+      expect(deps.messageRepo.markReplied).not.toHaveBeenCalled();
+      expect(deps.runRepo.stopRun).not.toHaveBeenCalled();
       expect(deps.emailService.send).not.toHaveBeenCalled();
     });
 
@@ -178,13 +191,12 @@ describe("HandleEmailReceivedUseCase", () => {
       expect(deps.messageRepo.findReplyTarget).not.toHaveBeenCalled();
       expect(deps.runRepo.stopRun).not.toHaveBeenCalled();
       expect(deps.messageRepo.markReplied).not.toHaveBeenCalled();
-      expect(deps.aiDraftProducer.enqueue).not.toHaveBeenCalled();
     });
 
     it("for each active run: persists reply body on the latest sent email, enqueues ai-draft, stops the run, and alerts the owner", async () => {
       const deps = makeDeps({
         runs: [{ runId: "run-1", businessId: "biz-1", companyName: "Midwest Plastics" }],
-        sentMessage: { id: "msg-1", businessId: "biz-1" },
+        sentMessage: { id: "msg-1", businessId: "biz-1", replyBody: null },
       });
 
       await deps.uc.execute({
@@ -200,7 +212,6 @@ describe("HandleEmailReceivedUseCase", () => {
         "we dispute this",
         expect.any(Date),
       );
-      expect(deps.aiDraftProducer.enqueue).toHaveBeenCalledWith("msg-1", "biz-1");
       expect(deps.runRepo.stopRun).toHaveBeenCalledWith("run-1", "biz-1", "client_replied");
       expect(deps.emailService.send).toHaveBeenCalledTimes(1);
     });
@@ -214,25 +225,21 @@ describe("HandleEmailReceivedUseCase", () => {
       await deps.uc.execute({ fromEmail: "john@midwest.example.com", replyBody: "ok", replyToMessageId: null });
 
       expect(deps.messageRepo.markReplied).not.toHaveBeenCalled();
-      expect(deps.aiDraftProducer.enqueue).not.toHaveBeenCalled();
       expect(deps.runRepo.stopRun).toHaveBeenCalledTimes(1);
       expect(deps.emailService.send).toHaveBeenCalledTimes(1);
     });
 
-    it("continues processing when ai-draft enqueue fails (does not throw)", async () => {
+    it("is a no-op on duplicate delivery (untagged): reply already on the message", async () => {
       const deps = makeDeps({
         runs: [{ runId: "run-1", businessId: "biz-1", companyName: "Midwest Plastics" }],
-        sentMessage: { id: "msg-1", businessId: "biz-1" },
-        enqueueRejects: new Error("redis down"),
+        sentMessage: { id: "msg-1", businessId: "biz-1", replyBody: "hello" },
       });
 
-      await expect(
-        deps.uc.execute({ fromEmail: "john@midwest.example.com", replyBody: "hello", replyToMessageId: null }),
-      ).resolves.toBeUndefined();
+      await deps.uc.execute({ fromEmail: "john@midwest.example.com", replyBody: "hello", replyToMessageId: null });
 
-      expect(deps.messageRepo.markReplied).toHaveBeenCalled();
-      expect(deps.runRepo.stopRun).toHaveBeenCalled();
-      expect(deps.emailService.send).toHaveBeenCalled();
+      expect(deps.messageRepo.markReplied).not.toHaveBeenCalled();
+      expect(deps.runRepo.stopRun).not.toHaveBeenCalled();
+      expect(deps.emailService.send).not.toHaveBeenCalled();
     });
 
     it("processes all matching runs even when one has no sent email", async () => {
@@ -244,15 +251,13 @@ describe("HandleEmailReceivedUseCase", () => {
       });
       deps.messageRepo.findLatestSentEmailForRun
         .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce({ id: "msg-2", businessId: "biz-2" });
+        .mockResolvedValueOnce({ id: "msg-2", businessId: "biz-2", replyBody: null });
 
       await deps.uc.execute({ fromEmail: "client@example.com", replyBody: "hi", replyToMessageId: null });
 
       expect(deps.runRepo.stopRun).toHaveBeenCalledTimes(2);
       expect(deps.messageRepo.markReplied).toHaveBeenCalledTimes(1);
       expect(deps.messageRepo.markReplied).toHaveBeenCalledWith("msg-2", "biz-2", "hi", expect.any(Date));
-      expect(deps.aiDraftProducer.enqueue).toHaveBeenCalledTimes(1);
-      expect(deps.aiDraftProducer.enqueue).toHaveBeenCalledWith("msg-2", "biz-2");
     });
   });
 });

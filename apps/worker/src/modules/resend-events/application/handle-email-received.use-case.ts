@@ -14,13 +14,8 @@ import {
 } from "../domain/resend-events-business.repository";
 import {
   type ResendEventsMessageRepository,
-  type SentEmailMessage,
   RESEND_EVENTS_MESSAGE_REPOSITORY,
 } from "../domain/resend-events-message.repository";
-import {
-  type AiDraftProducer,
-  AI_DRAFT_PRODUCER,
-} from "../domain/ai-draft.producer";
 import {
   type EmailService,
   EMAIL_SERVICE,
@@ -48,8 +43,6 @@ export class HandleEmailReceivedUseCase {
     private readonly businessRepo: ResendEventsBusinessRepository,
     @Inject(RESEND_EVENTS_MESSAGE_REPOSITORY)
     private readonly messageRepo: ResendEventsMessageRepository,
-    @Inject(AI_DRAFT_PRODUCER)
-    private readonly aiDraftProducer: AiDraftProducer,
     @Inject(EMAIL_SERVICE)
     private readonly emailService: EmailService,
   ) {}
@@ -93,25 +86,34 @@ export class HandleEmailReceivedUseCase {
       });
     }
 
-    const runs = await this.customerRepo.findActiveRunsForCustomer(
-      target.businessId,
-      target.customerId,
-    );
-    if (runs.length === 0) {
+    // A retried job must not record the reply or alert the owner twice.
+    if (target.replyBody === input.replyBody) {
       this.logger.log({
-        msg: "Reply for a customer with no active runs — nothing to stop",
-        event: "reply_no_active_runs",
+        msg: "Reply already recorded — skipping duplicate delivery",
+        event: "reply_duplicate",
         messageId,
         businessId: target.businessId,
       });
       return true;
     }
 
+    const runs = await this.customerRepo.findActiveRunsForCustomer(
+      target.businessId,
+      target.customerId,
+    );
+
+    // Record and alert even with nothing active (already stopped, paused or
+    // completed): the owner still needs to know the client wrote back.
     await this.recordReply({ id: target.messageId, businessId: target.businessId }, input);
     for (const run of runs) {
       await this.runRepo.stopRun(run.runId, run.businessId, STOPPED_REASONS.CLIENT_REPLIED);
     }
-    await this.alertOwner(target.businessId, target.companyName, input.fromEmail);
+    await this.alertOwner(
+      target.businessId,
+      target.companyName,
+      input.fromEmail,
+      runs.length > 0,
+    );
 
     this.logger.log({
       msg: "Sequence runs stopped due to customer reply",
@@ -140,6 +142,15 @@ export class HandleEmailReceivedUseCase {
       // Message work happens before stopRun so it runs against an unambiguous
       // run state. With no sent email we still stop and alert, without a draft.
       const sentMessage = await this.messageRepo.findLatestSentEmailForRun(run.runId);
+      if (sentMessage?.replyBody === input.replyBody) {
+        this.logger.log({
+          msg: "Reply already recorded — skipping duplicate delivery",
+          event: "reply_duplicate",
+          runId: run.runId,
+          businessId: run.businessId,
+        });
+        continue;
+      }
       if (sentMessage) {
         await this.recordReply(sentMessage, input);
       } else {
@@ -152,7 +163,7 @@ export class HandleEmailReceivedUseCase {
       }
 
       await this.runRepo.stopRun(run.runId, run.businessId, STOPPED_REASONS.CLIENT_REPLIED);
-      await this.alertOwner(run.businessId, run.companyName, input.fromEmail);
+      await this.alertOwner(run.businessId, run.companyName, input.fromEmail, true);
     }
 
     this.logger.log({
@@ -163,30 +174,22 @@ export class HandleEmailReceivedUseCase {
     });
   }
 
-  /** Saves the reply on the message and enqueues an AI draft for it. */
+  /**
+   * Saves the reply on the message. No AI draft is generated: replying from
+   * inside Nudge is not at launch (re-enable with RD-13).
+   */
   private async recordReply(
-    message: SentEmailMessage,
+    message: { id: string; businessId: string },
     input: HandleEmailReceivedInput,
   ): Promise<void> {
     await this.messageRepo.markReplied(message.id, message.businessId, input.replyBody, new Date());
-
-    try {
-      await this.aiDraftProducer.enqueue(message.id, message.businessId);
-    } catch (err) {
-      this.logger.error({
-        msg: "Failed to enqueue ai-draft job — continuing",
-        event: "ai_draft_enqueue_failed",
-        error: err instanceof Error ? err.message : String(err),
-        messageId: message.id,
-        businessId: message.businessId,
-      });
-    }
   }
 
   private async alertOwner(
     businessId: string,
     companyName: string,
     fromEmail: string,
+    sequenceStopped: boolean,
   ): Promise<void> {
     const business = await this.businessRepo.findWithOwner(businessId);
     if (!business) return;
@@ -196,7 +199,7 @@ export class HandleEmailReceivedUseCase {
         from: ALERTS_FROM,
         to: business.ownerEmail,
         subject: `${companyName} replied to your follow-up`,
-        html: `<p><strong>${companyName}</strong> replied to your follow-up email from <strong>${fromEmail}</strong>. Their sequence has been stopped.</p><p>Log in to Nudge to view the reply and take next steps.</p>`,
+        html: `<p><strong>${companyName}</strong> replied to your follow-up email from <strong>${fromEmail}</strong>.${sequenceStopped ? " Their sequence has been stopped." : ""}</p><p>Log in to Nudge to view the reply and take next steps.</p>`,
       });
     } catch (err) {
       this.logger.error({

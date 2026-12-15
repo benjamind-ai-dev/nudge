@@ -79,6 +79,7 @@ export class PrismaResendEventsMessageRepository
         id: true,
         businessId: true,
         recipientEmail: true,
+        replyBody: true,
         customer: { select: { id: true, companyName: true } },
       },
     });
@@ -90,6 +91,7 @@ export class PrismaResendEventsMessageRepository
       customerId: row.customer.id,
       companyName: row.customer.companyName,
       recipientEmail: row.recipientEmail,
+      replyBody: row.replyBody,
     };
   }
 
@@ -101,7 +103,7 @@ export class PrismaResendEventsMessageRepository
         sentAt: { not: null },
       },
       orderBy: { sentAt: "desc" },
-      select: { id: true, businessId: true },
+      select: { id: true, businessId: true, replyBody: true },
     });
     return row ?? null;
   }
