@@ -28,6 +28,17 @@ export class SequenceInUseError extends DomainError {
   }
 }
 
+export class DefaultSequenceCannotBeDeletedError extends DomainError {
+  readonly httpStatus = 409;
+
+  constructor(public readonly sequenceId: string) {
+    super(
+      "This is your default follow-up and can't be deleted. Make another follow-up the default first.",
+    );
+    this.name = "DefaultSequenceCannotBeDeletedError";
+  }
+}
+
 export class SequenceHasRunsError extends DomainError {
   readonly httpStatus = 409;
 

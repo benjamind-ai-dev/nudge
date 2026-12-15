@@ -19,6 +19,7 @@ import { AttachCustomerUseCase } from "./application/attach-customer.use-case";
 import { DetachCustomerUseCase } from "./application/detach-customer.use-case";
 import { PauseSequenceUseCase } from "./application/pause-sequence.use-case";
 import { ActivateSequenceUseCase } from "./application/activate-sequence.use-case";
+import { SetDefaultSequenceUseCase } from "./application/set-default-sequence.use-case";
 import { SequenceNotFoundError } from "./domain/sequence.errors";
 import type { SequenceSummary, SequenceWithSteps } from "./domain/sequence.entity";
 import { BusinessAuthorizationService } from "../../common/auth-context/business-authorization.service";
@@ -38,6 +39,8 @@ const summary: SequenceSummary = {
   activeRuns: 0,
   inUse: false,
   inUseReason: null,
+  isDefault: false,
+  customerCount: 0,
   relationshipTier: null,
   createdAt: new Date("2026-05-20T09:00:00Z"),
   updatedAt: new Date("2026-05-20T09:00:00Z"),
@@ -81,6 +84,7 @@ describe("SequencesController", () => {
   let detachCustomer: { execute: jest.Mock };
   let pauseSequence: { execute: jest.Mock };
   let activateSequence: { execute: jest.Mock };
+  let setDefaultSequence: { execute: jest.Mock };
   let businessAuth: { assertCallerOwnsBusiness: jest.Mock };
 
   beforeEach(async () => {
@@ -100,6 +104,7 @@ describe("SequencesController", () => {
     detachCustomer = { execute: jest.fn() };
     pauseSequence = { execute: jest.fn() };
     activateSequence = { execute: jest.fn() };
+    setDefaultSequence = { execute: jest.fn() };
     businessAuth = { assertCallerOwnsBusiness: jest.fn().mockResolvedValue(undefined) };
 
     const module = await Test.createTestingModule({
@@ -121,6 +126,7 @@ describe("SequencesController", () => {
         { provide: DetachCustomerUseCase, useValue: detachCustomer },
         { provide: PauseSequenceUseCase, useValue: pauseSequence },
         { provide: ActivateSequenceUseCase, useValue: activateSequence },
+        { provide: SetDefaultSequenceUseCase, useValue: setDefaultSequence },
         { provide: BusinessAuthorizationService, useValue: businessAuth },
       ],
     }).compile();
@@ -229,6 +235,49 @@ describe("SequencesController", () => {
         .send({ customerId: "33333333-3333-3333-3333-333333333333" })
         .expect(200);
       expect(res.body.data).toMatchObject({ detached: false, stoppedRuns: 0 });
+    });
+  });
+
+  describe("POST /v1/sequences/:id/set-default", () => {
+    it("returns 200 with the new default and scopes the call to the caller's business", async () => {
+      setDefaultSequence.execute.mockResolvedValue({ ...summary, isDefault: true });
+
+      const res = await request(app.getHttpServer())
+        .post(`/v1/sequences/${SEQ_ID}/set-default`)
+        .query({ businessId: BIZ_ID });
+
+      expect(res.status).toBe(200);
+      expect(res.body.data.isDefault).toBe(true);
+      expect(businessAuth.assertCallerOwnsBusiness).toHaveBeenCalledWith("test-account-id", BIZ_ID);
+      expect(setDefaultSequence.execute).toHaveBeenCalledWith(SEQ_ID, BIZ_ID);
+    });
+
+    it("returns 404 when the sequence is not this business's", async () => {
+      setDefaultSequence.execute.mockRejectedValue(new SequenceNotFoundError(SEQ_ID));
+
+      const res = await request(app.getHttpServer())
+        .post(`/v1/sequences/${SEQ_ID}/set-default`)
+        .query({ businessId: BIZ_ID });
+
+      expect(res.status).toBe(404);
+    });
+
+    it("rejects a caller who does not own the business before touching anything", async () => {
+      businessAuth.assertCallerOwnsBusiness.mockRejectedValue(new BusinessNotFoundError(FOREIGN_BIZ_ID));
+
+      const res = await request(app.getHttpServer())
+        .post(`/v1/sequences/${SEQ_ID}/set-default`)
+        .query({ businessId: FOREIGN_BIZ_ID });
+
+      expect(res.status).toBe(404);
+      expect(setDefaultSequence.execute).not.toHaveBeenCalled();
+    });
+
+    it("returns 400 when businessId is missing", async () => {
+      const res = await request(app.getHttpServer()).post(`/v1/sequences/${SEQ_ID}/set-default`);
+
+      expect(res.status).toBe(400);
+      expect(setDefaultSequence.execute).not.toHaveBeenCalled();
     });
   });
 

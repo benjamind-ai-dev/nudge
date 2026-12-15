@@ -29,6 +29,7 @@ import { AttachCustomerUseCase } from "./application/attach-customer.use-case";
 import { DetachCustomerUseCase } from "./application/detach-customer.use-case";
 import { PauseSequenceUseCase } from "./application/pause-sequence.use-case";
 import { ActivateSequenceUseCase } from "./application/activate-sequence.use-case";
+import { SetDefaultSequenceUseCase } from "./application/set-default-sequence.use-case";
 import {
   addStepSchema,
   attachCustomerSchema,
@@ -70,6 +71,7 @@ export class SequencesController {
     private readonly detachCustomerUseCase: DetachCustomerUseCase,
     private readonly pauseSequenceUseCase: PauseSequenceUseCase,
     private readonly activateSequenceUseCase: ActivateSequenceUseCase,
+    private readonly setDefaultSequenceUseCase: SetDefaultSequenceUseCase,
     private readonly businessAuth: BusinessAuthorizationService,
   ) {}
 
@@ -269,6 +271,18 @@ export class SequencesController {
   ) {
     await this.businessAuth.assertCallerOwnsBusiness(clerkUserId, businessId);
     const data = await this.activateSequenceUseCase.execute(id, businessId);
+    return { data };
+  }
+
+  @Post(":id/set-default")
+  @HttpCode(200)
+  async setDefault(
+    @AccountId() clerkUserId: string,
+    @Param("id") id: string,
+    @Query("businessId", new ZodValidationPipe(businessIdQuerySchema)) businessId: string,
+  ) {
+    await this.businessAuth.assertCallerOwnsBusiness(clerkUserId, businessId);
+    const data = await this.setDefaultSequenceUseCase.execute(id, businessId);
     return { data };
   }
 }

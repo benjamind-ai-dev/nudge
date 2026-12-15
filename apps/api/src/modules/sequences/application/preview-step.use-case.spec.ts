@@ -29,6 +29,8 @@ const mkWithSteps = (over: Partial<SequenceWithSteps> = {}): SequenceWithSteps =
   activeRuns: 0,
   inUse: false,
   inUseReason: null,
+  isDefault: false,
+  customerCount: 0,
   relationshipTier: null,
   steps: [mkStep()],
   createdAt: new Date("2026-01-01"),
@@ -57,6 +59,7 @@ const createMockRepo = (overrides: Partial<SequenceRepository> = {}): SequenceRe
   resumeSequencePausedRuns: jest.fn().mockResolvedValue(0),
   stopRunsForCustomerOnSequence: jest.fn().mockResolvedValue(0),
   clearCustomerOverrideIfPointsHere: jest.fn().mockResolvedValue(false),
+  setDefault: jest.fn(),
   ...overrides,
 });
 

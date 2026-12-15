@@ -23,6 +23,7 @@ const createMockRepo = (overrides: Partial<SequenceRepository> = {}): SequenceRe
   resumeSequencePausedRuns: jest.fn().mockResolvedValue(0),
   stopRunsForCustomerOnSequence: jest.fn().mockResolvedValue(0),
   clearCustomerOverrideIfPointsHere: jest.fn().mockResolvedValue(false),
+  setDefault: jest.fn(),
   ...overrides,
 });
 

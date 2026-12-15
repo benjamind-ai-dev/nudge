@@ -23,6 +23,7 @@ function makeRepo(overrides: Partial<SequenceRepository> = {}): SequenceReposito
     resumeSequencePausedRuns: jest.fn(),
     stopRunsForCustomerOnSequence: jest.fn().mockResolvedValue(0),
     clearCustomerOverrideIfPointsHere: jest.fn().mockResolvedValue(false),
+    setDefault: jest.fn(),
     ...overrides,
   };
 }

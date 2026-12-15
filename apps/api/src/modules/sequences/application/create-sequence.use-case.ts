@@ -55,11 +55,15 @@ export class CreateSequenceUseCase {
       await this.assertTierBelongsToBusiness(input.relationshipTierId, businessId);
     }
 
+    // A business's first follow-up becomes its default, so there is always exactly one.
+    const isDefault = count === 0;
+
     if (steps.length > 0) {
       return this.repo.createWithSteps({
         businessId,
         name: input.name,
         relationshipTierId: input.relationshipTierId,
+        isDefault,
         steps,
       });
     }
@@ -68,6 +72,7 @@ export class CreateSequenceUseCase {
       businessId,
       name: input.name,
       relationshipTierId: input.relationshipTierId,
+      isDefault,
     });
   }
 

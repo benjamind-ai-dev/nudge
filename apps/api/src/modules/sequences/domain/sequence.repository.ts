@@ -6,6 +6,8 @@ export interface CreateSequenceData {
   businessId: string;
   name: string;
   relationshipTierId?: string | null;
+  /** Set only for a business's first follow-up so every business has exactly one default. */
+  isDefault?: boolean;
 }
 
 export interface UpdateSequenceData {
@@ -51,6 +53,8 @@ export interface SequenceRepository {
   createWithSteps(data: CreateSequenceData & { steps: CreateStepData[] }): Promise<SequenceWithSteps>;
   update(id: string, businessId: string, data: UpdateSequenceData): Promise<SequenceSummary>;
   delete(id: string, businessId: string): Promise<void>;
+  /** Atomically unset the business's current default and set this one. Throws SequenceNotFoundError if it is not this business's. */
+  setDefault(id: string, businessId: string): Promise<SequenceSummary>;
   isReferencedByTierOrCustomer(id: string, businessId: string): Promise<boolean>;
   /** True if any run (active or historical) references this sequence — blocks delete (FK Restrict). */
   hasRuns(id: string, businessId: string): Promise<boolean>;

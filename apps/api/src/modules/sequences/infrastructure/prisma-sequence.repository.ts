@@ -34,6 +34,7 @@ const SUMMARY_SELECT = {
   businessId: true,
   name: true,
   isActive: true,
+  isDefault: true,
   createdAt: true,
   updatedAt: true,
   _count: {
@@ -85,6 +86,7 @@ function toSummary(row: {
   businessId: string;
   name: string;
   isActive: boolean;
+  isDefault: boolean;
   createdAt: Date;
   updatedAt: Date;
   _count: { steps: number; runs: number; tiersUsingAsDefault: number; customersUsingAsOverride: number };
@@ -101,6 +103,8 @@ function toSummary(row: {
     businessId: row.businessId,
     name: row.name,
     isActive: row.isActive,
+    isDefault: row.isDefault,
+    customerCount: row._count.customersUsingAsOverride,
     stepCount: row._count.steps,
     activeRuns,
     inUse: inUseReason !== null,
@@ -150,6 +154,7 @@ export class PrismaSequenceRepository implements SequenceRepository {
       data: {
         businessId: data.businessId,
         name: data.name,
+        ...(data.isDefault === true && { isDefault: true }),
         ...(data.relationshipTierId !== undefined && { relationshipTierId: data.relationshipTierId }),
       },
       select: SUMMARY_SELECT,
@@ -162,6 +167,7 @@ export class PrismaSequenceRepository implements SequenceRepository {
       data: {
         businessId: data.businessId,
         name: data.name,
+        ...(data.isDefault === true && { isDefault: true }),
         ...(data.relationshipTierId !== undefined && { relationshipTierId: data.relationshipTierId }),
         steps: {
           create: data.steps.map((s) => ({
@@ -272,6 +278,22 @@ export class PrismaSequenceRepository implements SequenceRepository {
     const existing = await this.prisma.sequence.findFirst({ where: { id, businessId }, select: { id: true } });
     if (!existing) throw new SequenceNotFoundError(id);
     await this.prisma.sequence.deleteMany({ where: { id, businessId } });
+  }
+
+  async setDefault(id: string, businessId: string): Promise<SequenceSummary> {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.sequence.findFirst({ where: { id, businessId }, select: { id: true } });
+      if (!existing) throw new SequenceNotFoundError(id);
+      // Unset first: the partial unique index allows only one default per business.
+      await tx.sequence.updateMany({
+        where: { businessId, isDefault: true, id: { not: id } },
+        data: { isDefault: false },
+      });
+      await tx.sequence.updateMany({ where: { id, businessId }, data: { isDefault: true } });
+      const row = await tx.sequence.findFirst({ where: { id, businessId }, select: SUMMARY_SELECT });
+      if (!row) throw new SequenceNotFoundError(id);
+      return toSummary(row);
+    });
   }
 
   async isReferencedByTierOrCustomer(id: string, businessId: string): Promise<boolean> {
