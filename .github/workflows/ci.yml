@@ -32,6 +32,8 @@ jobs:
         run: pnpm check:tenant-scope
       - name: Review-before-push guard tests
         run: pnpm test:push-guard
+      - name: Security review hook tests
+        run: pnpm test:security-review
 
   typecheck:
     name: Typecheck
