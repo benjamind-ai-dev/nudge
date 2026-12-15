@@ -211,6 +211,37 @@ describe("PrismaStartFollowUpRepository (integration)", () => {
   });
 
   // -------------------------------------------------------------------------
+  describe("findAnyActiveSequenceId", () => {
+    let seed: SeedResult;
+
+    beforeEach(async () => {
+      seed = await seedMinimalFixture(prisma);
+    });
+
+    afterEach(async () => {
+      await cleanUp(prisma, seed.accountId);
+    });
+
+    it("returns the oldest active sequence of the business and ignores paused ones", async () => {
+      await prisma.sequence.update({ where: { id: seed.sequenceId }, data: { isActive: false } });
+      const older = await prisma.sequence.create({
+        data: { businessId: seed.businessId, name: "Older active", isActive: true, createdAt: new Date("2020-01-01") },
+      });
+      await prisma.sequence.create({
+        data: { businessId: seed.businessId, name: "Newer active", isActive: true },
+      });
+
+      expect(await repo.findAnyActiveSequenceId(seed.businessId)).toBe(older.id);
+    });
+
+    it("returns null when the business has no active sequence", async () => {
+      await prisma.sequence.update({ where: { id: seed.sequenceId }, data: { isActive: false } });
+
+      expect(await repo.findAnyActiveSequenceId(seed.businessId)).toBeNull();
+    });
+  });
+
+  // -------------------------------------------------------------------------
   describe("findSequenceFirstStep", () => {
     let seed: SeedResult;
 

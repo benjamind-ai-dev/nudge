@@ -144,7 +144,7 @@ describe("TriggerSequencesUseCase", () => {
     expect(repo.findOverdueInvoicesWithoutRun).toHaveBeenCalledTimes(2);
   });
 
-  it("falls through to the default when the customer's override follow-up is paused", async () => {
+  it("skips (does NOT fall through to the business default) when the customer's override follow-up is paused", async () => {
     const invoice = mkInvoice({
       customerSequenceId: "direct-seq",
       customerSequenceIsActive: false,
@@ -155,16 +155,17 @@ describe("TriggerSequencesUseCase", () => {
       findOverdueInvoicesWithoutRun: jest.fn().mockResolvedValue([invoice]),
     });
 
-    await new TriggerSequencesUseCase(repo).execute();
+    const result = await new TriggerSequencesUseCase(repo).execute();
 
-    expect(repo.findSequenceFirstStep).toHaveBeenCalledWith("default-seq");
-    expect(repo.findSequenceFirstStep).not.toHaveBeenCalledWith("direct-seq");
+    expect(result.skipped).toEqual([{ invoiceId: "inv-1", reason: "no_active_sequence" }]);
+    expect(repo.findSequenceFirstStep).not.toHaveBeenCalled();
+    expect(repo.createSequenceRun).not.toHaveBeenCalled();
   });
 
-  it("skips when the default follow-up is paused and the customer has no usable override", async () => {
+  it("skips when the default follow-up is paused and the customer has no override", async () => {
     const invoice = mkInvoice({
-      customerSequenceId: "direct-seq",
-      customerSequenceIsActive: false,
+      customerSequenceId: null,
+      customerSequenceIsActive: null,
       businessDefaultSequenceId: "default-seq",
       businessDefaultSequenceIsActive: false,
     });

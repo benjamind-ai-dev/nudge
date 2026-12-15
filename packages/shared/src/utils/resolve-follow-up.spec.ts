@@ -13,15 +13,15 @@ describe("resolveFollowUpSequenceId", () => {
     expect(resolveFollowUpSequenceId(null, active("default"))).toBe("default");
   });
 
-  it("falls through to the default when the override is paused", () => {
-    expect(resolveFollowUpSequenceId(paused("override"), active("default"))).toBe("default");
+  it("returns null when the override is paused and does NOT fall through to the default", () => {
+    expect(resolveFollowUpSequenceId(paused("override"), active("default"))).toBeNull();
   });
 
   it("returns null when there is no override and no default", () => {
     expect(resolveFollowUpSequenceId(null, null)).toBeNull();
   });
 
-  it("returns null when the default is paused and there is no usable override", () => {
+  it("returns null when the default is paused and there is no override", () => {
     expect(resolveFollowUpSequenceId(null, paused("default"))).toBeNull();
     expect(resolveFollowUpSequenceId(paused("override"), paused("default"))).toBeNull();
   });

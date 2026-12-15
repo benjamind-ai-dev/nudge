@@ -30,6 +30,11 @@ export interface CreateSequenceRunData {
 
 export interface StartFollowUpRepository {
   getFollowUpContext(invoiceId: string, businessId: string): Promise<FollowUpContext | null>;
+  /**
+   * Manual-start fallback only: the oldest active sequence for the business, or null.
+   * Remove once RD-06 lets owners pick the default follow-up in the UI.
+   */
+  findAnyActiveSequenceId(businessId: string): Promise<string | null>;
   findSequenceFirstStep(sequenceId: string): Promise<SequenceFirstStep | null>;
   createSequenceRun(
     data: CreateSequenceRunData,

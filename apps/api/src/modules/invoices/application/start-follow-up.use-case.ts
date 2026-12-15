@@ -37,7 +37,7 @@ export class StartFollowUpUseCase {
       throw new InvoiceNotChaseableError(invoiceId, ctx.status);
     }
 
-    const sequenceId = this.resolveSequenceId(invoiceId, ctx);
+    const sequenceId = await this.resolveSequenceId(invoiceId, businessId, ctx);
 
     const firstStep = await this.repo.findSequenceFirstStep(sequenceId);
     if (!firstStep) throw new NoStepsError(sequenceId);
@@ -78,19 +78,25 @@ export class StartFollowUpUseCase {
   }
 
   // customer override -> business default follow-up -> none (shared rule in
-  // @nudge/shared). Relationship tiers are not consulted. A paused override
-  // falls through to the default; a paused/missing default means no follow-up
-  // can be started, so we refuse with NoActiveSequenceError.
-  private resolveSequenceId(
+  // @nudge/shared; relationship tiers are not consulted). An explicit but paused
+  // override means "don't follow up this customer": it does not fall through.
+  //
+  // Manual start only: when nothing resolves AND the customer has no override,
+  // fall back to the oldest active sequence of the business, as this endpoint
+  // always did, so owners who have not got a default yet can still start a
+  // follow-up. Remove once RD-06 lets owners set the default in the UI. (The
+  // worker stays strict and never falls back.) 422 only if no active sequence.
+  private async resolveSequenceId(
     invoiceId: string,
+    businessId: string,
     ctx: {
       customerSequenceId: string | null;
       customerSequenceIsActive: boolean | null;
       businessDefaultSequenceId: string | null;
       businessDefaultSequenceIsActive: boolean | null;
     },
-  ): string {
-    const sequenceId = resolveFollowUpSequenceId(
+  ): Promise<string> {
+    const resolved = resolveFollowUpSequenceId(
       ctx.customerSequenceId !== null
         ? { id: ctx.customerSequenceId, isActive: ctx.customerSequenceIsActive === true }
         : null,
@@ -98,7 +104,12 @@ export class StartFollowUpUseCase {
         ? { id: ctx.businessDefaultSequenceId, isActive: ctx.businessDefaultSequenceIsActive === true }
         : null,
     );
-    if (!sequenceId) throw new NoActiveSequenceError(invoiceId);
-    return sequenceId;
+    if (resolved) return resolved;
+
+    if (ctx.customerSequenceId === null) {
+      const anyActive = await this.repo.findAnyActiveSequenceId(businessId);
+      if (anyActive) return anyActive;
+    }
+    throw new NoActiveSequenceError(invoiceId);
   }
 }

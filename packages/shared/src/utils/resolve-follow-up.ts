@@ -9,16 +9,16 @@ export interface FollowUpCandidate {
  *
  *   customer override -> business default follow-up -> none
  *
- * A paused (inactive) override falls through to the default rather than
- * blocking the customer. A paused default means none: the invoice is not
- * enrolled and stays "Overdue, not followed up". Relationship tiers play no
- * part in resolution.
+ * An explicit customer override always wins, even when paused: a paused
+ * override means "do not follow up this customer" and resolves to none (it does
+ * NOT fall through to the default). Only a customer with no override at all
+ * gets the business default, and a paused default means none. Relationship
+ * tiers play no part in resolution.
  */
 export function resolveFollowUpSequenceId(
   customerOverride: FollowUpCandidate | null,
   businessDefault: FollowUpCandidate | null,
 ): string | null {
-  if (customerOverride?.isActive) return customerOverride.id;
-  if (businessDefault?.isActive) return businessDefault.id;
-  return null;
+  if (customerOverride) return customerOverride.isActive ? customerOverride.id : null;
+  return businessDefault?.isActive ? businessDefault.id : null;
 }
