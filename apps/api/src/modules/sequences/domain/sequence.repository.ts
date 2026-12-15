@@ -54,6 +54,8 @@ export interface SequenceRepository {
   update(id: string, businessId: string, data: UpdateSequenceData): Promise<SequenceSummary>;
   delete(id: string, businessId: string): Promise<void>;
   /** Atomically unset the business's current default and set this one. Throws SequenceNotFoundError if it is not this business's. */
+  /** True only when this business's sequence exists and is its default (false for unknown / other-tenant ids). */
+  isDefaultSequence(id: string, businessId: string): Promise<boolean>;
   setDefault(id: string, businessId: string): Promise<SequenceSummary>;
   isReferencedByTierOrCustomer(id: string, businessId: string): Promise<boolean>;
   /** True if any run (active or historical) references this sequence — blocks delete (FK Restrict). */

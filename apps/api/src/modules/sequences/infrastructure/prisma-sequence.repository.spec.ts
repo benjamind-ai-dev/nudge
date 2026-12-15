@@ -108,6 +108,54 @@ describe("PrismaSequenceRepository default follow-up (integration)", () => {
     expect(await defaultIds(theirs)).toEqual([theirDefault]);
   });
 
+  it("two concurrent setDefault calls serialize: both succeed and exactly one default remains", async () => {
+    const businessId = await mkBusiness();
+    await mkSequence(businessId, true);
+    const a = await mkSequence(businessId, false);
+    const b = await mkSequence(businessId, false);
+
+    const results = await Promise.allSettled([repo.setDefault(a, businessId), repo.setDefault(b, businessId)]);
+
+    expect(results.map((r) => r.status)).toEqual(["fulfilled", "fulfilled"]);
+    const defaults = await defaultIds(businessId);
+    expect(defaults).toHaveLength(1);
+    expect([a, b]).toContain(defaults[0]);
+  });
+
+  it("two concurrent first creates: one becomes the default, the other is created as a normal follow-up", async () => {
+    const businessId = await mkBusiness();
+
+    const [x, y] = await Promise.all([
+      repo.create({ businessId, name: "First A", isDefault: true }),
+      repo.create({ businessId, name: "First B", isDefault: true }),
+    ]);
+
+    expect([x.isDefault, y.isDefault].sort()).toEqual([false, true]);
+    expect(await defaultIds(businessId)).toHaveLength(1);
+  });
+
+  it("customerCount counts only active customers", async () => {
+    const businessId = await mkBusiness();
+    const seq = await mkSequence(businessId, true);
+    for (const isActive of [true, true, false]) {
+      await prisma.customer.create({
+        data: {
+          businessId,
+          externalId: `c-${randomUUID()}`,
+          provider: "quickbooks",
+          companyName: "Acme",
+          sequenceId: seq,
+          isActive,
+        },
+      });
+    }
+
+    const [row] = await repo.findAllByBusiness(businessId);
+
+    expect(row.customerCount).toBe(2);
+    expect(row.inUse).toBe(true);
+  });
+
   it("the database refuses a second default for the same business", async () => {
     const businessId = await mkBusiness();
     await mkSequence(businessId, true);

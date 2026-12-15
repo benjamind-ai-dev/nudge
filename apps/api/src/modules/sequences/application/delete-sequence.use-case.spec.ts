@@ -4,13 +4,11 @@ import {
   DefaultSequenceCannotBeDeletedError,
   SequenceInUseError,
   SequenceHasRunsError,
-  SequenceNotFoundError,
 } from "../domain/sequence.errors";
-import type { SequenceWithSteps } from "../domain/sequence.entity";
 
 const createMockRepo = (overrides: Partial<SequenceRepository> = {}): SequenceRepository => ({
   findAllByBusiness: jest.fn(),
-  findById: jest.fn().mockResolvedValue({ id: "seq-1", isDefault: false } as SequenceWithSteps),
+  findById: jest.fn(),
   create: jest.fn(),
   createWithSteps: jest.fn(),
   update: jest.fn(),
@@ -30,6 +28,7 @@ const createMockRepo = (overrides: Partial<SequenceRepository> = {}): SequenceRe
   stopRunsForCustomerOnSequence: jest.fn().mockResolvedValue(0),
   clearCustomerOverrideIfPointsHere: jest.fn().mockResolvedValue(false),
   setDefault: jest.fn(),
+  isDefaultSequence: jest.fn().mockResolvedValue(false),
   ...overrides,
 });
 
@@ -65,22 +64,20 @@ describe("DeleteSequenceUseCase", () => {
   });
 
   it("refuses to delete the default follow-up (409) until another is made default", async () => {
-    const repo = createMockRepo({
-      findById: jest.fn().mockResolvedValue({ id: "seq-1", isDefault: true } as SequenceWithSteps),
-    });
+    const repo = createMockRepo({ isDefaultSequence: jest.fn().mockResolvedValue(true) });
     const useCase = new DeleteSequenceUseCase(repo);
 
     await expect(useCase.execute("seq-1", "biz-1")).rejects.toThrow(DefaultSequenceCannotBeDeletedError);
     expect(new DefaultSequenceCannotBeDeletedError("seq-1").httpStatus).toBe(409);
+    expect(repo.isDefaultSequence).toHaveBeenCalledWith("seq-1", "biz-1");
     expect(repo.delete).not.toHaveBeenCalled();
   });
 
-  it("throws SequenceNotFoundError when the sequence is not in this business", async () => {
-    const repo = createMockRepo({ findById: jest.fn().mockResolvedValue(null) });
+  it("keeps the old behaviour for an unknown / other-tenant id (no default error, falls through to the repo)", async () => {
+    const repo = createMockRepo({ isDefaultSequence: jest.fn().mockResolvedValue(false) });
     const useCase = new DeleteSequenceUseCase(repo);
 
-    await expect(useCase.execute("seq-1", "biz-1")).rejects.toThrow(SequenceNotFoundError);
-    expect(repo.findById).toHaveBeenCalledWith("seq-1", "biz-1");
-    expect(repo.delete).not.toHaveBeenCalled();
+    await expect(useCase.execute("other-tenant-seq", "biz-1")).resolves.toBeUndefined();
+    expect(repo.delete).toHaveBeenCalledWith("other-tenant-seq", "biz-1");
   });
 });

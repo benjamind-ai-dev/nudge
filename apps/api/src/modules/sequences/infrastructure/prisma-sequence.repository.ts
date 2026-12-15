@@ -42,9 +42,12 @@ const SUMMARY_SELECT = {
       steps: true,
       runs: { where: { status: SEQUENCE_RUN_STATUSES.ACTIVE } },
       tiersUsingAsDefault: true,
-      customersUsingAsOverride: true,
+      // Only active customers count towards the number shown on the follow-up.
+      customersUsingAsOverride: { where: { isActive: true } },
     },
   },
+  // Existence check for "assigned": any customer (active or not) blocks deletion.
+  customersUsingAsOverride: { select: { id: true }, take: 1 },
   runs: { select: { id: true }, take: 1 },
   relationshipTier: {
     select: { id: true, name: true },
@@ -91,11 +94,12 @@ function toSummary(row: {
   updatedAt: Date;
   _count: { steps: number; runs: number; tiersUsingAsDefault: number; customersUsingAsOverride: number };
   runs: { id: string }[];
+  customersUsingAsOverride: { id: string }[];
   relationshipTier: { id: string; name: string } | null;
 }): SequenceSummary {
   const activeRuns = row._count.runs;
   const hasAnyRun = row.runs.length > 0;
-  const assigned = row._count.tiersUsingAsDefault > 0 || row._count.customersUsingAsOverride > 0;
+  const assigned = row._count.tiersUsingAsDefault > 0 || row.customersUsingAsOverride.length > 0;
   const inUseReason: SequenceSummary["inUseReason"] =
     activeRuns > 0 ? "running" : assigned ? "assigned" : hasAnyRun ? "history" : null;
   return {
@@ -115,6 +119,26 @@ function toSummary(row: {
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return typeof error === "object" && error !== null && (error as { code?: unknown }).code === "P2002";
+}
+
+/**
+ * Two creates racing on a business with no sequences can both ask to be the default; the
+ * partial unique index lets one win. The loser retries as a normal (non-default) follow-up.
+ */
+async function withDefaultFallback<T>(
+  isDefault: boolean | undefined,
+  run: (isDefault: boolean | undefined) => Promise<T>,
+): Promise<T> {
+  try {
+    return await run(isDefault);
+  } catch (error) {
+    if (isDefault === true && isUniqueViolation(error)) return run(false);
+    throw error;
+  }
 }
 
 @Injectable()
@@ -150,44 +174,48 @@ export class PrismaSequenceRepository implements SequenceRepository {
   }
 
   async create(data: CreateSequenceData): Promise<SequenceSummary> {
-    const row = await this.prisma.sequence.create({
-      data: {
-        businessId: data.businessId,
-        name: data.name,
-        ...(data.isDefault === true && { isDefault: true }),
-        ...(data.relationshipTierId !== undefined && { relationshipTierId: data.relationshipTierId }),
-      },
-      select: SUMMARY_SELECT,
-    });
+    const row = await withDefaultFallback(data.isDefault, (isDefault) =>
+      this.prisma.sequence.create({
+        data: {
+          businessId: data.businessId,
+          name: data.name,
+          ...(isDefault === true && { isDefault: true }),
+          ...(data.relationshipTierId !== undefined && { relationshipTierId: data.relationshipTierId }),
+        },
+        select: SUMMARY_SELECT,
+      }),
+    );
     return toSummary(row);
   }
 
   async createWithSteps(data: CreateSequenceData & { steps: CreateStepData[] }): Promise<SequenceWithSteps> {
-    const row = await this.prisma.sequence.create({
-      data: {
-        businessId: data.businessId,
-        name: data.name,
-        ...(data.isDefault === true && { isDefault: true }),
-        ...(data.relationshipTierId !== undefined && { relationshipTierId: data.relationshipTierId }),
-        steps: {
-          create: data.steps.map((s) => ({
-            templateId: s.templateId ?? null,
-            stepOrder: s.stepOrder,
-            delayDays: s.delayDays,
-            channel: s.channel,
-            subjectTemplate: s.subjectTemplate ?? null,
-            bodyTemplate: s.bodyTemplate,
-            smsBodyTemplate: s.smsBodyTemplate ?? null,
-            isOwnerAlert: s.isOwnerAlert ?? false,
-            includePaymentLink: s.includePaymentLink ?? true,
-          })),
+    const row = await withDefaultFallback(data.isDefault, (isDefault) =>
+      this.prisma.sequence.create({
+        data: {
+          businessId: data.businessId,
+          name: data.name,
+          ...(isDefault === true && { isDefault: true }),
+          ...(data.relationshipTierId !== undefined && { relationshipTierId: data.relationshipTierId }),
+          steps: {
+            create: data.steps.map((s) => ({
+              templateId: s.templateId ?? null,
+              stepOrder: s.stepOrder,
+              delayDays: s.delayDays,
+              channel: s.channel,
+              subjectTemplate: s.subjectTemplate ?? null,
+              bodyTemplate: s.bodyTemplate,
+              smsBodyTemplate: s.smsBodyTemplate ?? null,
+              isOwnerAlert: s.isOwnerAlert ?? false,
+              includePaymentLink: s.includePaymentLink ?? true,
+            })),
+          },
         },
-      },
-      select: {
-        ...SUMMARY_SELECT,
-        steps: { select: STEP_SELECT, orderBy: { stepOrder: "asc" } },
-      },
-    });
+        select: {
+          ...SUMMARY_SELECT,
+          steps: { select: STEP_SELECT, orderBy: { stepOrder: "asc" } },
+        },
+      }),
+    );
     return {
       ...toSummary(row),
       steps: row.steps.map(toStep),
@@ -282,6 +310,9 @@ export class PrismaSequenceRepository implements SequenceRepository {
 
   async setDefault(id: string, businessId: string): Promise<SequenceSummary> {
     return this.prisma.$transaction(async (tx) => {
+      // Serialize concurrent set-default calls for this business: the second waits for the
+      // first to commit, then runs its own unset/set (last writer wins, no unique violation).
+      await tx.$queryRaw`SELECT id FROM businesses WHERE id = ${businessId}::uuid FOR UPDATE`;
       const existing = await tx.sequence.findFirst({ where: { id, businessId }, select: { id: true } });
       if (!existing) throw new SequenceNotFoundError(id);
       // Unset first: the partial unique index allows only one default per business.
@@ -294,6 +325,14 @@ export class PrismaSequenceRepository implements SequenceRepository {
       if (!row) throw new SequenceNotFoundError(id);
       return toSummary(row);
     });
+  }
+
+  async isDefaultSequence(id: string, businessId: string): Promise<boolean> {
+    const row = await this.prisma.sequence.findFirst({
+      where: { id, businessId },
+      select: { isDefault: true },
+    });
+    return row?.isDefault === true;
   }
 
   async isReferencedByTierOrCustomer(id: string, businessId: string): Promise<boolean> {

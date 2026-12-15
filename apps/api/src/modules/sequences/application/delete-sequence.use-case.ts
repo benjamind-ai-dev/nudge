@@ -4,7 +4,6 @@ import {
   DefaultSequenceCannotBeDeletedError,
   SequenceInUseError,
   SequenceHasRunsError,
-  SequenceNotFoundError,
 } from "../domain/sequence.errors";
 
 @Injectable()
@@ -12,9 +11,9 @@ export class DeleteSequenceUseCase {
   constructor(@Inject(SEQUENCE_REPOSITORY) private readonly repo: SequenceRepository) {}
 
   async execute(id: string, businessId: string): Promise<void> {
-    const existing = await this.repo.findById(id, businessId);
-    if (!existing) throw new SequenceNotFoundError(id);
-    if (existing.isDefault) throw new DefaultSequenceCannotBeDeletedError(id);
+    if (await this.repo.isDefaultSequence(id, businessId)) {
+      throw new DefaultSequenceCannotBeDeletedError(id);
+    }
     const inUse = await this.repo.isReferencedByTierOrCustomer(id, businessId);
     if (inUse) throw new SequenceInUseError(id);
     // SequenceRun.sequence is onDelete: Restrict — deleting a sequence with any
