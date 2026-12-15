@@ -15,8 +15,6 @@ import { OnboardingPage } from "./pages/onboarding/onboarding.page";
 import { OnboardingBillingPage } from "./pages/onboarding-billing/onboarding-billing.page";
 import { OnboardingCompletePage } from "./pages/onboarding-complete/onboarding-complete.page";
 import { DashboardPage } from "./pages/dashboard/dashboard.page";
-import { CustomersPage } from "./pages/customers";
-import { InvoicesPage } from "./pages/invoices";
 import { SequencesPage } from "./pages/sequences/sequences.page";
 import { ReportsPage } from "./pages/reports/reports.page";
 import { GetPaidPage } from "./pages/get-paid/get-paid.page";
@@ -64,8 +62,10 @@ export default function App() {
               <Route element={<AppLayout />}>
                 <Route path="/get-paid" element={<GetPaidPage />} />
                 <Route path="/dashboard" element={<DashboardPage />} />
-                <Route path="/customers" element={<CustomersPage />} />
-                <Route path="/invoices" element={<InvoicesPage />} />
+                {/* "Coming soon" stubs removed. Until RD-02 builds Invoices, its
+                    URL opens today's invoice list. */}
+                <Route path="/customers" element={<Navigate to="/dashboard" replace />} />
+                <Route path="/invoices" element={<Navigate to="/get-paid" replace />} />
                 <Route path="/sequences" element={<SequencesPage />} />
                 <Route path="/sequences/new" element={<SequenceEditorPage />} />
                 <Route path="/sequences/:id" element={<SequenceDetailPage />} />
@@ -80,8 +80,9 @@ export default function App() {
           </Route>
         </Route>
 
-        <Route path="/" element={<Navigate to="/get-paid" replace />} />
-        <Route path="*" element={<Navigate to="/get-paid" replace />} />
+        {/* Home lands on today's Dashboard until RD-03 builds the new Home at "/". */}
+        <Route path="/" element={<Navigate to="/dashboard" replace />} />
+        <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Routes>
     </>
   );

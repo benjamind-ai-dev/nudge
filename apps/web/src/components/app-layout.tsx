@@ -1,29 +1,37 @@
-import { useEffect, useState } from "react";
-import { Outlet, useLocation } from "react-router";
+import { Outlet } from "react-router";
+import { cn } from "../lib/utils";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
+import { useAppLayoutViewModel } from "./app-layout.view-model";
 
 export function AppLayout() {
-  const { pathname } = useLocation();
-  // Drawer open is pure UI shell state — kept local rather than pulling in a
-  // store dependency for a single boolean.
-  const [drawerOpen, setDrawerOpen] = useState(false);
-
-  // Close the mobile drawer whenever the route changes.
-  useEffect(() => {
-    setDrawerOpen(false);
-  }, [pathname]);
+  const vm = useAppLayoutViewModel();
 
   return (
-    <div className="min-h-screen bg-muted">
-      <Sidebar isOpen={drawerOpen} onClose={() => setDrawerOpen(false)} />
-      <div className="flex min-h-screen flex-col lg:pl-60">
-        <Topbar onMenuClick={() => setDrawerOpen(true)} />
-        {/* pt-12 on mobile clears the floating menu button; desktop starts flush */}
-        <main className="flex-1 overflow-auto pt-12 lg:pt-0">
-          <Outlet />
-        </main>
-      </div>
+    <div className="min-h-screen bg-background shell:flex">
+      <Topbar accountInitials={vm.accountInitials} />
+      <Sidebar
+        navItems={vm.navItems}
+        accountName={vm.accountName}
+        accountEmail={vm.accountEmail}
+        accountInitials={vm.accountInitials}
+      />
+      {/* pb clears the phone bottom tab bar */}
+      <main className="min-w-0 flex-1 pb-[100px] shell:pb-0">
+        {vm.syncStatus && (
+          <div className="mx-auto flex w-full max-w-[1440px] justify-end px-6 pt-4 lg:px-10">
+            <span
+              className={cn(
+                "font-mono text-xs",
+                vm.syncStatus.isProblem ? "text-money" : "text-muted-foreground",
+              )}
+            >
+              {vm.syncStatus.text}
+            </span>
+          </div>
+        )}
+        <Outlet />
+      </main>
     </div>
   );
 }

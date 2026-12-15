@@ -3,6 +3,7 @@ import { SequenceList } from "@/components/sequences/sequence-list";
 import { DeleteSequenceDialog } from "@/components/sequences/delete-sequence-dialog";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { FollowUpsTabs } from "@/components/follow-ups-tabs";
 
 const STATUS_TABS: StatusFilter[] = ["all", "active", "paused"];
 
@@ -10,9 +11,10 @@ export function SequencesPage() {
   const vm = useSequencesViewModel();
   return (
     <div className="mx-auto w-full max-w-[1440px] space-y-6 px-6 py-6 lg:px-10">
+      <FollowUpsTabs />
       <div className="flex items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">Sequences</h1>
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">Follow-ups</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Follow-up flows that chase your overdue invoices.
           </p>

@@ -1,0 +1,207 @@
+import { renderHook } from "@testing-library/react";
+import { vi, describe, it, expect, beforeEach } from "vitest";
+import { MemoryRouter } from "react-router";
+import type { ReactNode } from "react";
+import type { BusinessWithConnections } from "../api/businesses.api";
+
+vi.mock("@clerk/clerk-react", () => ({ useUser: vi.fn() }));
+vi.mock("../queries/use-businesses", () => ({ useBusinesses: vi.fn() }));
+vi.mock("../lib/hooks/use-active-business-id", () => ({ useActiveBusinessId: vi.fn() }));
+vi.mock("../lib/hooks/use-now", () => ({ useNow: vi.fn() }));
+
+import { useUser } from "@clerk/clerk-react";
+import { useBusinesses } from "../queries/use-businesses";
+import { useActiveBusinessId } from "../lib/hooks/use-active-business-id";
+import { useNow } from "../lib/hooks/use-now";
+import {
+  buildNavItems,
+  describeSync,
+  initials,
+  useAppLayoutViewModel,
+} from "./app-layout.view-model";
+
+const NOW = new Date("2026-12-15T12:00:00Z");
+const minutesBefore = (m: number) => new Date(NOW.getTime() - m * 60_000).toISOString();
+
+function makeBusiness(overrides: Partial<BusinessWithConnections> = {}): BusinessWithConnections {
+  return {
+    id: "biz-1",
+    name: "Northwind Supply",
+    accountingProvider: "quickbooks",
+    senderName: "Northwind",
+    senderEmail: "ar@northwind.test",
+    timezone: "America/New_York",
+    emailSignature: null,
+    isActive: true,
+    connections: [{ provider: "quickbooks", status: "connected", lastSyncAt: minutesBefore(4) }],
+    ...overrides,
+  };
+}
+
+function activeOf(pathname: string): string[] {
+  return buildNavItems(pathname)
+    .filter((i) => i.isActive)
+    .map((i) => i.label);
+}
+
+describe("buildNavItems", () => {
+  it("has the 4 items in order", () => {
+    expect(buildNavItems("/").map((i) => i.label)).toEqual([
+      "Home",
+      "Invoices",
+      "Follow-ups",
+      "Settings",
+    ]);
+  });
+
+  it.each([
+    ["/dashboard", "Home"],
+    ["/get-paid", "Invoices"],
+    ["/reports", "Invoices"],
+    ["/sequences", "Follow-ups"],
+    ["/sequences/abc", "Follow-ups"],
+    ["/templates/new", "Follow-ups"],
+    ["/settings", "Settings"],
+    ["/settings/billing", "Settings"],
+  ])("%s highlights %s only", (path, label) => {
+    expect(activeOf(path)).toEqual([label]);
+  });
+
+  it("does not match a route that only shares a prefix", () => {
+    expect(activeOf("/settingsx")).toEqual([]);
+  });
+});
+
+describe("describeSync", () => {
+  it("is null until the business resolves", () => {
+    expect(describeSync(undefined, NOW)).toBeNull();
+  });
+
+  it.each([
+    [0, "synced from QuickBooks · just now"],
+    [4, "synced from QuickBooks · 4 min ago"],
+    [59, "synced from QuickBooks · 59 min ago"],
+    [60, "synced from QuickBooks · 1 h ago"],
+    [60 * 24, "synced from QuickBooks · 1 day ago"],
+    [60 * 24 * 3, "synced from QuickBooks · 3 days ago"],
+  ])("%i minutes after the sync reads %s", (m, text) => {
+    const business = makeBusiness({
+      connections: [{ provider: "quickbooks", status: "connected", lastSyncAt: minutesBefore(m) }],
+    });
+    expect(describeSync(business, NOW)).toEqual({ text, isProblem: false });
+  });
+
+  it("names Xero for Xero businesses", () => {
+    const business = makeBusiness({
+      accountingProvider: "xero",
+      connections: [{ provider: "xero", status: "connected", lastSyncAt: minutesBefore(4) }],
+    });
+    expect(describeSync(business, NOW)?.text).toBe("synced from Xero · 4 min ago");
+  });
+
+  it("names the connected provider, not the one picked at signup", () => {
+    const business = makeBusiness({
+      accountingProvider: "quickbooks",
+      connections: [
+        { provider: "quickbooks", status: "disconnected", lastSyncAt: null },
+        { provider: "xero", status: "connected", lastSyncAt: minutesBefore(4) },
+      ],
+    });
+    expect(describeSync(business, NOW)?.text).toBe("synced from Xero · 4 min ago");
+  });
+
+  it("says so before the first sync", () => {
+    const business = makeBusiness({
+      connections: [{ provider: "quickbooks", status: "connected", lastSyncAt: null }],
+    });
+    expect(describeSync(business, NOW)).toEqual({
+      text: "QuickBooks · waiting for first sync",
+      isProblem: false,
+    });
+  });
+
+  it("flags a disconnected provider as a problem", () => {
+    const business = makeBusiness({
+      connections: [{ provider: "quickbooks", status: "disconnected", lastSyncAt: minutesBefore(4) }],
+    });
+    expect(describeSync(business, NOW)).toEqual({
+      text: "QuickBooks disconnected",
+      isProblem: true,
+    });
+  });
+});
+
+describe("initials", () => {
+  it("takes the first letters of the first two words", () => {
+    expect(initials("Northwind Supply Co")).toBe("NS");
+    expect(initials("acme")).toBe("A");
+  });
+
+  it("keeps an emoji whole", () => {
+    expect(initials("🚀 Rocket Co")).toBe("🚀R");
+  });
+});
+
+describe("useAppLayoutViewModel", () => {
+  const wrapperAt =
+    (path: string) =>
+    ({ children }: { children: ReactNode }) => (
+      <MemoryRouter initialEntries={[path]}>{children}</MemoryRouter>
+    );
+
+  beforeEach(() => {
+    vi.mocked(useNow).mockReturnValue(NOW);
+    vi.mocked(useUser).mockReturnValue({
+      user: { fullName: "Dana Owner", primaryEmailAddress: { emailAddress: "owner@northwind.test" } },
+    } as unknown as ReturnType<typeof useUser>);
+    vi.mocked(useActiveBusinessId).mockReturnValue({
+      businessId: "biz-1",
+      senderName: "Northwind",
+      isLoading: false,
+      hasMultiple: false,
+    });
+    vi.mocked(useBusinesses).mockReturnValue({
+      data: [makeBusiness()],
+    } as unknown as ReturnType<typeof useBusinesses>);
+  });
+
+  it("shows the active business and the signed-in email on the user card", () => {
+    const { result } = renderHook(() => useAppLayoutViewModel(), { wrapper: wrapperAt("/dashboard") });
+    expect(result.current.accountName).toBe("Northwind Supply");
+    expect(result.current.accountEmail).toBe("owner@northwind.test");
+    expect(result.current.accountInitials).toBe("NS");
+  });
+
+  it("re-reads businesses every 5 minutes so the sync label stays true", () => {
+    renderHook(() => useAppLayoutViewModel(), { wrapper: wrapperAt("/dashboard") });
+    expect(useBusinesses).toHaveBeenCalledWith({ refetchIntervalMs: 300_000 });
+  });
+
+  it("highlights the item for the current route", () => {
+    const { result } = renderHook(() => useAppLayoutViewModel(), { wrapper: wrapperAt("/templates") });
+    expect(result.current.navItems.find((i) => i.isActive)?.label).toBe("Follow-ups");
+  });
+
+  it("builds the sync label from the active business", () => {
+    const { result } = renderHook(() => useAppLayoutViewModel(), { wrapper: wrapperAt("/dashboard") });
+    expect(result.current.syncStatus).toEqual({
+      text: "synced from QuickBooks · 4 min ago",
+      isProblem: false,
+    });
+  });
+
+  it("falls back to the user's name and hides the sync label before businesses load", () => {
+    vi.mocked(useActiveBusinessId).mockReturnValue({
+      businessId: "",
+      senderName: "",
+      isLoading: true,
+      hasMultiple: false,
+    });
+    vi.mocked(useBusinesses).mockReturnValue({
+      data: undefined,
+    } as unknown as ReturnType<typeof useBusinesses>);
+    const { result } = renderHook(() => useAppLayoutViewModel(), { wrapper: wrapperAt("/dashboard") });
+    expect(result.current.accountName).toBe("Dana Owner");
+    expect(result.current.syncStatus).toBeNull();
+  });
+});
