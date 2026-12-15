@@ -4,8 +4,9 @@
 // It stops Claude from switching that review off by habit or by accident:
 //   - `git commit --no-verify` / `-n` (skips git hooks)
 //   - clearing CLAUDECODE for a commit (the git hook only checks Claude's commits)
-// `--no-verify` in git aliases and core.hooksPath changes are already caught by
-// require-review-before-push.sh.
+//   - the same inside `bash -c` / `eval` / backticks, after `then` / `time` /
+//     `sudo` and the like, and in inline aliases (`git -c alias.ci='commit -n' ci`)
+// core.hooksPath changes are caught by require-review-before-push.sh.
 //
 // Unlike a regex over the command text, it reads words and quotes, so a commit
 // message that mentions --no-verify or CLAUDECODE is fine.
@@ -18,7 +19,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const OPERATORS = new Set(["&&", "||", ";", "|", "&", "\n", "(", ")"]);
+const OPERATORS = new Set(["&&", "||", ";", "|", "&", "\n", "(", ")", "`"]);
 
 /** Split a shell command into words and operators. Handles quotes and backslashes. */
 export function tokenize(command) {
@@ -84,7 +85,19 @@ const COMMIT_OPTS_WITH_ARG = new Set([
 ]);
 // Short options whose value is the rest of the word, or the next word.
 const COMMIT_SHORT_WITH_ARG = new Set(["m", "F", "C", "c", "t"]);
+// Short options with an optional value, attached only (-uno, -S<keyid>).
+const COMMIT_SHORT_OPTIONAL_ARG = new Set(["u", "S"]);
 const SHELLS = new Set(["bash", "sh", "zsh", "dash"]);
+// Words that run the command after them (keywords, wrappers, grouping).
+const PREFIXES = new Set([
+  "then", "do", "else", "elif", "if", "while", "until", "!", "{", "}",
+  "time", "nohup", "nice", "sudo", "command", "exec", "xargs", "builtin",
+]);
+
+const isCommand = (w) => {
+  const base = path.basename(w);
+  return base === "git" || SHELLS.has(base) || w === "eval" || w === "unset";
+};
 
 /** Does `git commit <args>` skip hooks? */
 function skipsHooks(args) {
@@ -104,6 +117,7 @@ function skipsHooks(args) {
         if (k === a.length - 1) j++; // value is the next word
         break; // the rest of this word is the value
       }
+      if (COMMIT_SHORT_OPTIONAL_ARG.has(a[k])) break; // the rest is its value
     }
   }
   return false;
@@ -135,8 +149,13 @@ export function check(command) {
           }
           words = words.slice(1);
         }
-      } else if (words[0] === "command" || words[0] === "exec") {
-        words = words.slice(1);
+      } else if (PREFIXES.has(words[0])) {
+        // Skip their own options and values (time -p, sudo -u root, nice -n 5,
+        // xargs -0) up to the command they run.
+        const next = words.findIndex(
+          (w, k) => k > 0 && (isCommand(w) || ASSIGNMENT.test(w) || PREFIXES.has(w) || w === "env"),
+        );
+        words = next === -1 ? [] : words.slice(next);
       } else if (words[0] === "export") {
         for (const w of words.slice(1)) {
           const a = w.match(ASSIGNMENT);
@@ -155,9 +174,11 @@ export function check(command) {
     }
     // A command string run by a shell or eval: check it too.
     if (SHELLS.has(path.basename(words[0]))) {
-      const c = words.indexOf("-c");
-      if (c !== -1 && words[c + 1]) {
-        const inner = check(words[c + 1]);
+      // -c, or a cluster with c in it (-lc, -ec): the first non-option word is the command.
+      const c = words.findIndex((w, k) => k > 0 && /^-[a-zA-Z]*c[a-zA-Z]*$/.test(w));
+      const script = c === -1 ? undefined : words.slice(c + 1).find((w) => !w.startsWith("-"));
+      if (script) {
+        const inner = check(script);
         if (inner) return inner;
       }
       continue;
@@ -171,6 +192,13 @@ export function check(command) {
 
     let i = 1;
     while (i < words.length && words[i].startsWith("-")) {
+      // An alias defined inline: `git -c alias.ci='commit -n' ci`.
+      const alias = words[i] === "-c" ? words[i + 1]?.match(/^alias\.[^=]+=(.*)$/is) : null;
+      if (alias) {
+        const value = alias[1].trim();
+        const inner = check(value.startsWith("!") ? value.slice(1) : `git ${value}`);
+        if (inner) return inner;
+      }
       i += GIT_OPTS_WITH_ARG.has(words[i]) ? 2 : 1;
     }
     if (words[i] !== "commit") continue;

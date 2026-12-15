@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -61,7 +61,7 @@ test("a force-added ignored file is reviewed", () => {
   }
 });
 
-test("lockfiles and snapshots are skipped, at any depth", () => {
+test("lockfiles are skipped at any depth; snapshots are reviewed", () => {
   const { dir, g, cleanup } = makeRepo();
   try {
     mkdirSync(path.join(dir, "apps", "web", "__snapshots__"), { recursive: true });
@@ -71,7 +71,8 @@ test("lockfiles and snapshots are skipped, at any depth", () => {
     g("add", "-A");
     const diff = stagedDiff(dir);
     assert.match(diff, /REAL/);
-    assert.doesNotMatch(diff, /LOCKFILE|SNAPSHOT/);
+    assert.match(diff, /SNAPSHOT/);
+    assert.doesNotMatch(diff, /LOCKFILE/);
   } finally {
     cleanup();
   }
@@ -231,10 +232,13 @@ test("pre-commit hook: runs the committed reviewer, not an edited working copy",
   try {
     mkdirSync(path.join(dir, "scripts"));
     const script = path.join(dir, "scripts", "security-review.mjs");
-    writeFileSync(script, 'process.stderr.write("COMMITTED_REVIEWER"); process.exitCode = 1;\n');
+    writeFileSync(
+      script,
+      'export function main() { process.stderr.write("COMMITTED_REVIEWER"); process.exitCode = 1; }\n',
+    );
     g("add", "scripts");
     g("commit", "-q", "-m", "reviewer");
-    writeFileSync(script, "// edited: lets everything through\n");
+    writeFileSync(script, "export function main() {} // edited: lets everything through\n");
     writeFileSync(path.join(dir, "x.ts"), "X\n");
     g("add", "x.ts");
     const r = spawnSync("bash", [path.join(ROOT, ".githooks", "pre-commit")], {
@@ -244,6 +248,35 @@ test("pre-commit hook: runs the committed reviewer, not an edited working copy",
     });
     assert.equal(r.status, 1);
     assert.match(r.stderr, /COMMITTED_REVIEWER/);
+  } finally {
+    cleanup();
+  }
+});
+
+// Regression: on macOS the hook's temp dir is behind a symlink, and an
+// "am I run directly?" check made the real reviewer exit 0 without reviewing.
+// This runs the real committed reviewer through the hook with no claude CLI on
+// PATH: it must actually reach the review and refuse.
+test("pre-commit hook: the real committed reviewer runs and fails closed", () => {
+  const { dir, g, cleanup } = makeRepo();
+  try {
+    mkdirSync(path.join(dir, "scripts"));
+    writeFileSync(
+      path.join(dir, "scripts", "security-review.mjs"),
+      readFileSync(path.join(ROOT, "scripts", "security-review.mjs")),
+    );
+    g("add", "scripts");
+    g("commit", "-q", "-m", "reviewer");
+    writeFileSync(path.join(dir, "x.ts"), "X\n");
+    g("add", "x.ts");
+    const noClaudePath = [path.dirname(process.execPath), "/usr/bin", "/bin"].join(":");
+    const r = spawnSync("bash", [path.join(ROOT, ".githooks", "pre-commit")], {
+      cwd: dir,
+      env: { ...process.env, CLAUDECODE: "1", PATH: noClaudePath },
+      encoding: "utf8",
+    });
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /claude CLI is not on PATH/);
   } finally {
     cleanup();
   }

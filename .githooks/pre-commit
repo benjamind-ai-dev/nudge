@@ -15,12 +15,24 @@ top="$(git rev-parse --show-toplevel)" || exit 1
 script="scripts/security-review.mjs"
 
 # Run the committed reviewer, so a commit that changes it (or unstaged edits)
-# can't review itself. The commit that first adds it uses the working copy.
-if git cat-file -e "HEAD:$script" 2>/dev/null; then
+# can't review itself.
+# This file itself runs from the working tree: git gives no other choice, so
+# keep edits to it small and reviewed.
+run() {
+  # Call main() explicitly: if it is missing or broken, node fails and git refuses.
+  node --input-type=module -e '
+    import { pathToFileURL } from "node:url";
+    const m = await import(pathToFileURL(process.argv[1]).href);
+    m.main();
+  ' "$1"
+}
+
+# (A committed reviewer from before main() existed falls back to the working copy.)
+if git show "HEAD:$script" 2>/dev/null | grep -q '^export function main('; then
   tmp="$(mktemp -d)" || exit 1
   trap 'rm -f "$tmp/security-review.mjs"; rmdir "$tmp"' EXIT
   git show "HEAD:$script" > "$tmp/security-review.mjs" || exit 1
-  node "$tmp/security-review.mjs"
+  run "$tmp/security-review.mjs"
 else
-  node "$top/$script"
+  run "$top/$script"
 fi

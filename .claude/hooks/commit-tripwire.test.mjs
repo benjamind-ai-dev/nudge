@@ -24,6 +24,18 @@ const blocks = [
   "env -i PATH=/usr/bin git commit -m x",
   "unset CLAUDECODE; git commit -m x",
   "export CLAUDECODE=0 && git commit -m x",
+  "bash -lc 'git commit --no-verify -m x'",
+  "bash -ec 'git commit -n -m x'",
+  "time git commit -n -m x",
+  "sudo -u root git commit -n -m x",
+  "nice -n 5 git commit --no-verify -m x",
+  "nohup git commit -n -m x",
+  "if git diff --cached --quiet; then :; else git commit -n -m wip; fi",
+  "for f in a; do git commit -n -m $f; done",
+  "{ git commit -n -m x; }",
+  "echo `git commit -n -m x`",
+  "git -c alias.ci='commit -n' ci -m x",
+  "git -c alias.ci='!git commit --no-verify' ci",
 ];
 
 const allows = [
@@ -43,6 +55,13 @@ const allows = [
   "echo git commit --no-verify",
   "grep -rn 'commit --no-verify' .",
   "git commit -- -n",
+  "git commit -uno -m x",
+  "git commit -SABCDEFn -m x",
+  "time git commit -m x",
+  "sudo -u root git commit -m x",
+  "if git diff --cached --quiet; then :; else git commit -m wip; fi",
+  "git -c alias.ci='commit -v' ci -m x",
+  "bash -lc 'git commit -m x'",
 ];
 
 test("blocks commits that skip the security review", () => {
