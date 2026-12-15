@@ -4,6 +4,7 @@ import { randomUUID } from "crypto";
 import { PRISMA_CLIENT } from "../../../common/database/database.module";
 import type { InboundReplyEntry } from "../domain/inbound-reply.repository";
 import { PrismaInboundReplyRepository } from "./prisma-inbound-reply.repository";
+import { PrismaResendEventsCustomerRepository } from "./resend-events-customer.repository";
 
 describe("PrismaInboundReplyRepository (integration)", () => {
   let prisma: PrismaClient;
@@ -204,6 +205,54 @@ describe("PrismaInboundReplyRepository (integration)", () => {
     await repo.markAlertSent(emailId, businessId);
     await repo.markAlertSent(emailId, businessId);
     expect((await repo.findByEmailId(emailId))[0].alertSentAt).not.toBeNull();
+  });
+
+  describe("claimAlert", () => {
+    it("lets only one of two concurrent claimers win", async () => {
+      const emailId = `re_${randomUUID()}`;
+      await repo.commit(commitInput(emailId, "x"));
+
+      const results = await Promise.all([repo.claimAlert(emailId, businessId), repo.claimAlert(emailId, businessId)]);
+
+      expect(results.sort()).toEqual([false, true]);
+    });
+
+    it("refuses a fresh claim, allows one after it expires, and refuses once sent", async () => {
+      const emailId = `re_${randomUUID()}`;
+      await repo.commit(commitInput(emailId, "x"));
+      expect(await repo.claimAlert(emailId, businessId)).toBe(true);
+      expect(await repo.claimAlert(emailId, businessId)).toBe(false);
+
+      // The sender crashed 11 minutes ago.
+      await prisma.inboundReply.updateMany({
+        where: { emailId, businessId },
+        data: { alertClaimedAt: new Date(Date.now() - 11 * 60 * 1000) },
+      });
+      expect(await repo.claimAlert(emailId, businessId)).toBe(true);
+
+      await repo.markAlertSent(emailId, businessId);
+      await prisma.inboundReply.updateMany({
+        where: { emailId, businessId },
+        data: { alertClaimedAt: new Date(Date.now() - 11 * 60 * 1000) },
+      });
+      expect(await repo.claimAlert(emailId, businessId)).toBe(false);
+    });
+  });
+
+  describe("latest sender lookup (customer repository)", () => {
+    it("matches case-insensitively, and can be limited to given businesses", async () => {
+      await prisma.message.update({
+        where: { id: messageId },
+        data: { recipientEmail: "John@Midwest.example.com", sentAt: new Date() },
+      });
+      const customers = new PrismaResendEventsCustomerRepository(prisma);
+
+      const any = await customers.findLatestSenderForRecipient("john@midwest.example.com");
+      expect(any).toEqual({ messageId, businessId, companyName: "Midwest Plastics" });
+      expect(await customers.findLatestSenderForRecipient("john@midwest.example.com", [businessId])).toEqual(any);
+      expect(await customers.findLatestSenderForRecipient("john@midwest.example.com", [randomUUID()])).toBeNull();
+      expect(await customers.findLatestSenderForRecipient("nobody@example.com")).toBeNull();
+    });
   });
 
   it("does not stop a run that is no longer active", async () => {

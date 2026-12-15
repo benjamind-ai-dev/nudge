@@ -35,6 +35,12 @@ export interface InboundReplyRepository {
    * share one transaction, a claim only exists once all of it happened.
    */
   commit(input: CommitInboundReplyInput): Promise<"committed" | "duplicate">;
+  /**
+   * Takes the right to send this alert. Only one caller wins; a claim older
+   * than 10 minutes (a crashed sender) can be taken again. False when the
+   * alert is already sent or someone else holds a fresh claim.
+   */
+  claimAlert(emailId: string, businessId: string): Promise<boolean>;
   markAlertSent(emailId: string, businessId: string): Promise<void>;
 }
 

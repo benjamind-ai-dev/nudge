@@ -6,6 +6,7 @@ CREATE TABLE "inbound_replies" (
     "sequence_stopped" BOOLEAN NOT NULL,
     "reply_body" TEXT NOT NULL,
     "alert_sent_at" TIMESTAMPTZ,
+    "alert_claimed_at" TIMESTAMPTZ,
     "created_at" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT "inbound_replies_pkey" PRIMARY KEY ("email_id","business_id")

@@ -96,8 +96,8 @@ export class HandleEmailReceivedUseCase {
 
     if (entries.length === 0) {
       this.logger.warn({
-        msg: "No active runs found for reply sender — skipping",
-        event: "reply_no_active_runs",
+        msg: "No business ever emailed this reply sender — skipping",
+        event: "reply_no_match",
       });
       return;
     }
@@ -183,17 +183,34 @@ export class HandleEmailReceivedUseCase {
 
   /**
    * No usable tag (emails sent before tagging): match by sender address, but
-   * only within the one business that most recently emailed that address, so a
-   * reply is never written into another business's data.
+   * only within ONE business, so a reply is never written into another
+   * business's data. That is the most recent sender among businesses with
+   * active runs for this sender; with none active, the most recent sender
+   * overall (the reply is still recorded and the owner alerted, like the
+   * tagged path). Null from the repository means nobody ever emailed them.
    */
   private async planUntaggedReply(input: HandleEmailReceivedInput): Promise<InboundReplyEntry[]> {
-    const businessId = await this.customerRepo.findLatestSenderBusinessForRecipient(input.fromEmail);
-    if (!businessId) return [];
+    const activeRuns = await this.customerRepo.findActiveRunsByContactEmail(input.fromEmail);
+    const candidates = [...new Set(activeRuns.map((run) => run.businessId))];
 
-    const runs = (await this.customerRepo.findActiveRunsByContactEmail(input.fromEmail)).filter(
-      (run) => run.businessId === businessId,
-    );
-    if (runs.length === 0) return [];
+    const sender =
+      (candidates.length > 0
+        ? await this.customerRepo.findLatestSenderForRecipient(input.fromEmail, candidates)
+        : null) ?? (await this.customerRepo.findLatestSenderForRecipient(input.fromEmail));
+    if (!sender) return [];
+
+    const businessId = sender.businessId;
+    const runs = activeRuns.filter((run) => run.businessId === businessId);
+    if (runs.length === 0) {
+      return [
+        {
+          businessId,
+          companyName: sender.companyName,
+          messageIds: [sender.messageId],
+          runIds: [],
+        },
+      ];
+    }
 
     const entry: InboundReplyEntry = {
       businessId,
@@ -218,6 +235,17 @@ export class HandleEmailReceivedUseCase {
   private async sendAlerts(input: HandleEmailReceivedInput, alerts: PendingAlert[]): Promise<void> {
     let failed = false;
     for (const alert of alerts) {
+      // Only one delivery may send; if another holds a fresh claim, retry
+      // later: it is either sent by then or the claim has expired.
+      if (!(await this.inboundRepo.claimAlert(input.emailId, alert.businessId))) {
+        this.logger.log({
+          msg: "Reply alert held by another delivery — will recheck on retry",
+          event: "reply_alert_claim_busy",
+          businessId: alert.businessId,
+        });
+        failed = true;
+        continue;
+      }
       if (await this.sendAlert(input, alert)) {
         try {
           await this.inboundRepo.markAlertSent(input.emailId, alert.businessId);

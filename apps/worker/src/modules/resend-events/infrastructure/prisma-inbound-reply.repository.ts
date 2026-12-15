@@ -8,6 +8,7 @@ import type {
 } from "../domain/inbound-reply.repository";
 
 const UNIQUE_VIOLATION = "P2002";
+const ALERT_CLAIM_TTL_MS = 10 * 60 * 1000;
 
 @Injectable()
 export class PrismaInboundReplyRepository implements InboundReplyRepository {
@@ -55,6 +56,20 @@ export class PrismaInboundReplyRepository implements InboundReplyRepository {
       if ((err as { code?: string }).code === UNIQUE_VIOLATION) return "duplicate";
       throw err;
     }
+  }
+
+  async claimAlert(emailId: string, businessId: string): Promise<boolean> {
+    const now = new Date();
+    const result = await this.prisma.inboundReply.updateMany({
+      where: {
+        emailId,
+        businessId,
+        alertSentAt: null,
+        OR: [{ alertClaimedAt: null }, { alertClaimedAt: { lt: new Date(now.getTime() - ALERT_CLAIM_TTL_MS) } }],
+      },
+      data: { alertClaimedAt: now },
+    });
+    return result.count === 1;
   }
 
   async markAlertSent(emailId: string, businessId: string): Promise<void> {

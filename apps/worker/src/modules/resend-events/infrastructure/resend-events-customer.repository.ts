@@ -3,6 +3,7 @@ import type { PrismaClient } from "@nudge/database";
 import { PRISMA_CLIENT } from "../../../common/database/database.module";
 import type {
   ActiveRunForCustomer,
+  LatestSenderMessage,
   ResendEventsCustomerRepository,
 } from "../domain/resend-events-customer.repository";
 
@@ -14,18 +15,23 @@ export class PrismaResendEventsCustomerRepository
     @Inject(PRISMA_CLIENT) private readonly prisma: PrismaClient,
   ) {}
 
-  async findLatestSenderBusinessForRecipient(email: string): Promise<string | null> {
+  async findLatestSenderForRecipient(
+    email: string,
+    businessIds?: string[],
+  ): Promise<LatestSenderMessage | null> {
     // tenant-scope: an untagged inbound reply has no businessId; this picks the one business that most recently emailed this address.
     const row = await this.prisma.message.findFirst({
       where: {
         channel: "email",
         sentAt: { not: null },
         recipientEmail: { equals: email, mode: "insensitive" },
+        ...(businessIds && { businessId: { in: businessIds } }),
       },
       orderBy: { sentAt: "desc" },
-      select: { businessId: true },
+      select: { id: true, businessId: true, customer: { select: { companyName: true } } },
     });
-    return row?.businessId ?? null;
+    if (!row) return null;
+    return { messageId: row.id, businessId: row.businessId, companyName: row.customer.companyName };
   }
 
   async findActiveRunsByContactEmail(email: string): Promise<ActiveRunForCustomer[]> {

@@ -1,5 +1,8 @@
 import { HandleEmailReceivedUseCase } from "./handle-email-received.use-case";
-import type { ResendEventsCustomerRepository } from "../domain/resend-events-customer.repository";
+import type {
+  LatestSenderMessage,
+  ResendEventsCustomerRepository,
+} from "../domain/resend-events-customer.repository";
 import type { ResendEventsBusinessRepository } from "../domain/resend-events-business.repository";
 import type {
   ReplyTarget,
@@ -46,15 +49,26 @@ function makeDeps(overrides: {
   commitOutcome?: "committed" | "duplicate";
   /** Rows the repository returns once the commit happened (what the transaction really did). */
   committedRows?: InboundReplyRecord[];
-  latestSenderBusiness?: string | null;
+  /** Most recent sender among the businesses with active runs (the call that passes business ids). */
+  latestAmongActive?: LatestSenderMessage | null;
+  /** Most recent sender overall (the call without business ids). */
+  latestOverall?: LatestSenderMessage | null;
 } = {}) {
+  const firstRun = overrides.runs?.[0];
+  const defaultSender = firstRun
+    ? { messageId: "msg-sender", businessId: firstRun.businessId, companyName: firstRun.companyName }
+    : null;
   const customerRepo: jest.Mocked<ResendEventsCustomerRepository> = {
-    findLatestSenderBusinessForRecipient: jest
+    findLatestSenderForRecipient: jest
       .fn()
-      .mockResolvedValue(
-        overrides.latestSenderBusiness === undefined
-          ? (overrides.runs?.[0]?.businessId ?? null)
-          : overrides.latestSenderBusiness,
+      .mockImplementation(async (_email: string, ids?: string[]) =>
+        ids
+          ? overrides.latestAmongActive === undefined
+            ? defaultSender
+            : overrides.latestAmongActive
+          : overrides.latestOverall === undefined
+            ? defaultSender
+            : overrides.latestOverall,
       ),
     findActiveRunsByContactEmail: jest.fn().mockResolvedValue(overrides.runs ?? []),
     findActiveRunsForCustomer: jest.fn().mockResolvedValue(overrides.customerRuns ?? []),
@@ -93,6 +107,7 @@ function makeDeps(overrides: {
           })),
       ),
     commit: jest.fn().mockResolvedValue(overrides.commitOutcome ?? "committed"),
+    claimAlert: jest.fn().mockResolvedValue(true),
     markAlertSent: jest.fn().mockResolvedValue(undefined),
   };
   const emailService: jest.Mocked<EmailService> = {
@@ -246,12 +261,15 @@ describe("HandleEmailReceivedUseCase", () => {
           { runId: "run-2", businessId: "biz-1", companyName: "First" },
           { runId: "run-3", businessId: "biz-2", companyName: "Second" },
         ],
-        latestSenderBusiness: "biz-2",
+        latestAmongActive: { messageId: "msg-s2", businessId: "biz-2", companyName: "Second" },
       });
 
       await deps.uc.execute(input({ fromEmail: "Shared@Client.example.com" }));
 
-      expect(deps.customerRepo.findLatestSenderBusinessForRecipient).toHaveBeenCalledWith("Shared@Client.example.com");
+      expect(deps.customerRepo.findLatestSenderForRecipient).toHaveBeenCalledWith("Shared@Client.example.com", [
+        "biz-1",
+        "biz-2",
+      ]);
       expect(deps.inboundRepo.commit).toHaveBeenCalledTimes(1);
       const { entries } = deps.inboundRepo.commit.mock.calls[0][0];
       expect(entries).toEqual([
@@ -261,15 +279,35 @@ describe("HandleEmailReceivedUseCase", () => {
       expect(deps.emailService.send).toHaveBeenCalledTimes(1);
     });
 
-    it("skips when no business has emailed the sender", async () => {
+    it("with no active runs anywhere, records the reply on the latest sender's message and alerts that owner (not stopped)", async () => {
+      const deps = makeDeps({
+        runs: [],
+        latestOverall: { messageId: "msg-old", businessId: "biz-9", companyName: "Old Client" },
+      });
+
+      await deps.uc.execute(input());
+
+      expect(deps.customerRepo.findLatestSenderForRecipient).toHaveBeenCalledWith("john@midwest.example.com");
+      expect(deps.inboundRepo.commit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          entries: [{ businessId: "biz-9", companyName: "Old Client", messageIds: ["msg-old"], runIds: [] }],
+        }),
+      );
+      expect(deps.emailService.send).toHaveBeenCalledTimes(1);
+      expect(deps.emailService.send.mock.calls[0][0].html).not.toContain("has been stopped");
+    });
+
+    it("logs and does nothing when no business ever emailed the sender", async () => {
       const deps = makeDeps({
         runs: [{ runId: "run-1", businessId: "biz-1", companyName: "First" }],
-        latestSenderBusiness: null,
+        latestAmongActive: null,
+        latestOverall: null,
       });
 
       await deps.uc.execute(input());
 
       expect(deps.inboundRepo.commit).not.toHaveBeenCalled();
+      expect(deps.emailService.send).not.toHaveBeenCalled();
     });
   });
 
@@ -374,6 +412,30 @@ describe("HandleEmailReceivedUseCase", () => {
       await deps.uc.execute(input({ replyToMessageId: TAGGED_ID }));
 
       expect(deps.emailService.send.mock.calls[0][0].html).not.toContain("has been stopped");
+    });
+
+    it("does not send when another delivery holds the alert claim, and retries later", async () => {
+      const deps = makeDeps({ replyTarget: replyTarget() });
+      deps.inboundRepo.claimAlert.mockResolvedValue(false);
+
+      await expect(deps.uc.execute(input({ replyToMessageId: TAGGED_ID }))).rejects.toThrow("Failed to send reply alert");
+
+      expect(deps.emailService.send).not.toHaveBeenCalled();
+      expect(deps.inboundRepo.markAlertSent).not.toHaveBeenCalled();
+    });
+
+    it("claims the alert before sending", async () => {
+      const deps = makeDeps({ replyTarget: replyTarget() });
+      const order: string[] = [];
+      deps.inboundRepo.claimAlert.mockImplementation(async () => (order.push("claim"), true));
+      deps.emailService.send.mockImplementation(async () => {
+        order.push("send");
+        return { externalMessageId: "re_out" };
+      });
+
+      await deps.uc.execute(input({ replyToMessageId: TAGGED_ID }));
+
+      expect(order).toEqual(["claim", "send"]);
     });
 
     it("carries on when marking the alert as sent fails", async () => {

@@ -4,13 +4,22 @@ export interface ActiveRunForCustomer {
   companyName: string;
 }
 
+export interface LatestSenderMessage {
+  messageId: string;
+  businessId: string;
+  companyName: string;
+}
+
 export interface ResendEventsCustomerRepository {
   /**
-   * The business that most recently sent an email to this address, or null.
-   * Cross-tenant by design: decides which single business an untagged reply
-   * belongs to.
+   * The most recent email we sent to this address (optionally only from the
+   * given businesses), or null. Cross-tenant by design: decides which single
+   * business an untagged reply belongs to.
    */
-  findLatestSenderBusinessForRecipient(email: string): Promise<string | null>;
+  findLatestSenderForRecipient(
+    email: string,
+    businessIds?: string[],
+  ): Promise<LatestSenderMessage | null>;
   findActiveRunsByContactEmail(email: string): Promise<ActiveRunForCustomer[]>;
   /** Active runs on any of this customer's invoices, within one business. */
   findActiveRunsForCustomer(
