@@ -1,5 +1,6 @@
 import { OnboardingBrandPanel } from "../../components/onboarding-brand-panel";
 import { BackToMarketingLink } from "../../components/back-to-marketing-link";
+import { Logo } from "../../components/logo";
 import { PlanCard } from "../../components/plan-card";
 import { useOnboardingBillingViewModel } from "./onboarding-billing.view-model";
 
@@ -11,12 +12,13 @@ export function OnboardingBillingPage() {
       <OnboardingBrandPanel />
 
       <main className="flex flex-1 flex-col px-6 py-8 md:px-12">
+        <Logo className="mb-8 block md:hidden" />
         <BackToMarketingLink />
 
         <div className="flex flex-1 flex-col items-center justify-center py-8">
           <div className="w-full max-w-[960px]">
             <header className="mb-8 text-center">
-              <h1 className="text-[28px] font-semibold leading-tight text-foreground">
+              <h1 className="text-[26px] font-medium leading-tight text-foreground">
                 Choose your plan.
               </h1>
               <p className="mt-2 text-sm text-muted-foreground">
@@ -25,13 +27,13 @@ export function OnboardingBillingPage() {
             </header>
 
             {vm.showCancelledBanner && (
-              <div className="mb-6 rounded-md border border-border bg-muted px-4 py-3 text-center text-sm text-muted-foreground">
+              <div className="mb-6 rounded-md bg-tag-neutral-bg px-4 py-3 text-center text-sm text-tag-neutral">
                 No payment was taken. Pick a plan when you're ready.
               </div>
             )}
 
             {vm.error && (
-              <div className="mb-6 rounded-md border border-destructive/20 bg-destructive/5 px-4 py-3 text-center text-sm text-destructive">
+              <div role="alert" className="mb-6 rounded-md bg-tag-problem-bg px-4 py-3 text-center text-sm text-tag-problem">
                 {vm.error}
               </div>
             )}
@@ -58,7 +60,7 @@ export function OnboardingBillingPage() {
             </p>
             <p className="mt-1 text-center text-xs text-muted-foreground">
               Need something custom?{" "}
-              <a href="mailto:support@nudge.com" className="font-semibold text-primary hover:underline">
+              <a href="mailto:support@nudge.com" className="text-primary underline-offset-4 hover:underline">
                 Contact support
               </a>
             </p>

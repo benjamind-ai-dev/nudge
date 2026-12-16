@@ -3,10 +3,7 @@ import { useOnboardingCompleteViewModel } from "./onboarding-complete.view-model
 import { Button } from "../../components/ui/button";
 import { Badge } from "../../components/ui/badge";
 import { Card } from "../../components/ui/card";
-
-function toTitleCase(str: string): string {
-  return str.charAt(0).toUpperCase() + str.slice(1).toLowerCase();
-}
+import { PageLoader } from "../../components/common/page-loader";
 
 export function OnboardingCompletePage() {
   const vm = useOnboardingCompleteViewModel();
@@ -14,8 +11,8 @@ export function OnboardingCompletePage() {
   // ── Error state ──────────────────────────────────────────────────────────
   if (vm.status === "error") {
     return (
-      <div className="flex h-screen flex-col items-center justify-center gap-4 px-6 text-center">
-        <h1 className="text-2xl font-semibold text-destructive">{vm.title}</h1>
+      <div className="flex h-screen flex-col items-center justify-center gap-4 bg-background px-6 text-center">
+        <h1 className="text-[26px] font-medium leading-tight text-tag-problem">{vm.title}</h1>
         <p className="max-w-md text-muted-foreground">{vm.body}</p>
         <Button asChild variant="default">
           <Link to={vm.ctaHref}>{vm.ctaLabel}</Link>
@@ -26,27 +23,21 @@ export function OnboardingCompletePage() {
 
   // ── Loading state ────────────────────────────────────────────────────────
   if (vm.isLoading) {
-    return (
-      <div className="flex h-screen items-center justify-center">
-        <div className="h-8 w-8 animate-spin rounded-full border-4 border-border border-t-foreground" />
-      </div>
-    );
+    return <PageLoader />;
   }
 
   // ── Success state ────────────────────────────────────────────────────────
   return (
-    <div className="flex h-screen flex-col items-center justify-center gap-6 px-6 text-center">
-      <h1 className="text-2xl font-semibold text-success">{vm.title}</h1>
+    <div className="flex h-screen flex-col items-center justify-center gap-6 bg-background px-6 text-center">
+      <h1 className="text-[26px] font-medium leading-tight text-success">{vm.title}</h1>
 
       {/* Connected businesses list */}
       <ul className="flex w-full max-w-sm flex-col gap-2">
         {vm.businesses.map((biz) => (
           <li key={biz.name}>
             <Card className="flex flex-row items-center justify-between gap-0 rounded-lg px-4 py-3">
-              <span className="font-medium text-foreground">{biz.name}</span>
-              <Badge variant="secondary">
-                {toTitleCase(biz.accountingProvider)}
-              </Badge>
+              <span className="truncate text-foreground">{biz.name}</span>
+              <Badge variant="neutral">{biz.providerLabel}</Badge>
             </Card>
           </li>
         ))}

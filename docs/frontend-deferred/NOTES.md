@@ -24,6 +24,7 @@ invoices via the default tier. Need a clear, configurable story.
   Business + the worker `trigger-sequences` resolution to honor it.
 - **Onboarding:** explain the auto-follow-up default up front (and let them turn it off from
   scratch) so no one is blindsided. May require changing the onboarding flow to surface this.
+  *Tracked as RD-14 (2026-12-16). RD-17 part 2 restyled the onboarding pages only; no content added.*
 - Decide precedence: explicit per-invoice/customer attachment vs. the auto-default — which wins.
 **Seam now:** sequence selection lives in `apps/worker/.../sequence-trigger/` (worker) and
 `apps/api/.../invoices/application/start-follow-up.use-case.ts` (manual start). Both resolve
@@ -34,7 +35,7 @@ sequence the same way; a config gate would live at those resolution points.
 **Backend: ready** — `PATCH /v1/businesses/:id` (`business.controller.ts`) accepts `name`, `senderName`, `senderEmail`, `emailSignature` (nullable), `timezone` (IANA), all optional.
 **To build when Settings exists:**
 - A Business profile form (name, sender name, sender email, timezone, **email signature**) wired to `PATCH /v1/businesses/:id` via a new `updateBusinessSettings` api fn + `useUpdateBusinessSettings` mutation.
-- Loads current values (reuse `useBusinesses`).
+- Loads current values (reuse `useBusinesses`). Timezone: reuse `components/ui/native-select.tsx` (added in RD-17 part 2 for onboarding).
 - Once this exists: optionally add a one-line note on onboarding ("You can edit this later in Settings"). Not before — would be a dead-end promise.
 
 ## Multi-business — in-app display (dashboard)

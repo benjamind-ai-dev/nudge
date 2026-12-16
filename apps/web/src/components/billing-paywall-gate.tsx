@@ -1,5 +1,6 @@
 import { Navigate, Outlet } from "react-router";
 import { useBillingStatus } from "../queries/use-billing";
+import { PageLoader } from "./common/page-loader";
 
 /**
  * Gates the billing paywall route (/onboarding/billing). A paid (active)
@@ -14,11 +15,7 @@ export function BillingPaywallGate() {
   const { data, isLoading } = useBillingStatus();
 
   if (isLoading) {
-    return (
-      <div className="flex h-screen items-center justify-center">
-        <div className="h-8 w-8 animate-spin rounded-full border-4 border-gray-200 border-t-gray-600" />
-      </div>
-    );
+    return <PageLoader />;
   }
 
   if (data?.status === "active") {

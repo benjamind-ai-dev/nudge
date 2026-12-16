@@ -49,9 +49,16 @@ const GENERIC_ERROR = {
 
 // ─── Discriminated return types ───────────────────────────────────────────────
 
+const PROVIDER_LABELS: Record<BusinessWithConnections["accountingProvider"], string> = {
+  quickbooks: "QuickBooks",
+  xero: "Xero",
+};
+
 interface ConnectedBusiness {
   name: string;
   accountingProvider: BusinessWithConnections["accountingProvider"];
+  /** Provider name; the tag shows it in mono uppercase. */
+  providerLabel: string;
 }
 
 interface SuccessViewModel {
@@ -88,7 +95,12 @@ export function useOnboardingCompleteViewModel(): OnboardingCompleteViewModel {
 
   if (status === "success") {
     const businesses: ConnectedBusiness[] = (businessesQuery.data ?? []).map(
-      (b) => ({ name: b.name, accountingProvider: b.accountingProvider }),
+      (b) => ({
+        name: b.name,
+        accountingProvider: b.accountingProvider,
+        // The DB column is free text; show the raw value rather than a blank tag.
+        providerLabel: PROVIDER_LABELS[b.accountingProvider] ?? b.accountingProvider,
+      }),
     );
 
     const maxBusinesses =

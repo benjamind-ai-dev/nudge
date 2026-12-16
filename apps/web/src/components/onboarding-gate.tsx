@@ -1,6 +1,7 @@
 import { Navigate, Outlet } from "react-router";
 import { useBusinesses } from "../queries/use-businesses";
 import { useBillingStatus } from "../queries/use-billing";
+import { PageLoader } from "./common/page-loader";
 
 /**
  * Gates the onboarding route (/onboarding). Once the account is fully set up
@@ -21,11 +22,7 @@ export function OnboardingGate() {
   const billingQuery = useBillingStatus();
 
   if (businessesQuery.isLoading || billingQuery.isLoading) {
-    return (
-      <div className="flex h-screen items-center justify-center">
-        <div className="h-8 w-8 animate-spin rounded-full border-4 border-gray-200 border-t-gray-600" />
-      </div>
-    );
+    return <PageLoader />;
   }
 
   const connectedCount = (businessesQuery.data ?? []).filter((b) =>

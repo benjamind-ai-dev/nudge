@@ -84,6 +84,7 @@ describe("useOnboardingCompleteViewModel — success branch", () => {
     expect(result.current.businesses).toHaveLength(1);
     expect(result.current.businesses[0].name).toBe("Business 0");
     expect(result.current.businesses[0].accountingProvider).toBe("quickbooks");
+    expect(result.current.businesses[0].providerLabel).toBe("QuickBooks");
     expect(result.current.isLoading).toBe(false);
     expect(result.current.dashboardHref).toBe("/dashboard");
     expect(result.current.addMoreHref).toBe("/onboarding");
