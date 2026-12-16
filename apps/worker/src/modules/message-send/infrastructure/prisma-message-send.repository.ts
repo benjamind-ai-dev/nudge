@@ -1,5 +1,11 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { PrismaClient, Prisma, entitledBusinessWhere } from "@nudge/database";
+import {
+  PrismaClient,
+  Prisma,
+  SENDABLE_CONNECTION_STATUS,
+  SENDABLE_INVOICE_PROVIDERS,
+  sendableInvoiceWhere,
+} from "@nudge/database";
 import type { ConnectionStatus, ProviderName } from "@nudge/connections-domain";
 import { PRISMA_CLIENT } from "../../../common/database/database.module";
 import {
@@ -82,36 +88,9 @@ const RUN_SELECT = {
   },
 } satisfies Prisma.SequenceRunSelect;
 
-const INVOICE_PROVIDERS = ["quickbooks", "xero"] as const satisfies readonly ProviderName[];
-
-/**
- * Invoice filter for "we may email about this invoice right now":
- * - the business is not deleted and its account is paid, and
- * - the connection for the invoice's own provider is `connected`, and
- * - that connection has finished a sync since it was (re)connected.
- *
- * When tokens expire or access is revoked, sync stops, so the invoice may
- * already be paid without us knowing. Runs are held (left active, not sent)
- * until the business reconnects and a sync has caught up. An invoice from any
- * other provider is held.
- */
-function sendableInvoiceWhere(): Prisma.InvoiceWhereInput {
-  return {
-    business: entitledBusinessWhere(),
-    OR: INVOICE_PROVIDERS.map((provider) => ({
-      provider,
-      business: {
-        connections: {
-          some: {
-            provider,
-            status: "connected" satisfies ConnectionStatus,
-            lastSyncedAt: { not: null },
-          },
-        },
-      },
-    })),
-  };
-}
+// The shared rule must only name providers and a status the connections domain knows.
+SENDABLE_INVOICE_PROVIDERS satisfies readonly ProviderName[];
+SENDABLE_CONNECTION_STATUS satisfies ConnectionStatus;
 
 type RunRow = Prisma.SequenceRunGetPayload<{ select: typeof RUN_SELECT }>;
 type StepRow = NonNullable<RunRow["currentStep"]>;
@@ -382,6 +361,14 @@ export class PrismaMessageSendRepository implements MessageSendRepository {
       data: {
         currentStepId: nextStepId,
         nextSendAt,
+        // The first-email settings (skip, custom subject/body, pay link) only
+        // apply to the run's first step. Clear them in the same write, or a
+        // skipped first step (no message sent) makes every later step look like
+        // the first and the whole follow-up is skipped.
+        firstStepSkip: null,
+        firstStepSubject: null,
+        firstStepBody: null,
+        firstStepIncludePaymentLink: null,
       },
     });
   }

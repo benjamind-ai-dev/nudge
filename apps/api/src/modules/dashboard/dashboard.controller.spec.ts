@@ -6,6 +6,7 @@ import { DashboardController } from "./dashboard.controller";
 import { GetDashboardSummaryUseCase } from "./application/get-dashboard-summary.use-case";
 import { GetNeedsAttentionUseCase } from "./application/get-needs-attention.use-case";
 import { GetRecentWinsUseCase } from "./application/get-recent-wins.use-case";
+import { GetComingUpUseCase } from "./application/get-coming-up.use-case";
 import { BusinessAuthorizationService } from "../../common/auth-context/business-authorization.service";
 import { CallerNotProvisionedError } from "../../common/auth-context/business-authorization.errors";
 import { BusinessNotFoundError } from "../business/domain/business.errors";
@@ -32,12 +33,14 @@ describe("DashboardController", () => {
   let summaryUseCase: { execute: jest.Mock };
   let needsAttentionUseCase: jest.Mocked<GetNeedsAttentionUseCase>;
   let recentWinsUseCase: jest.Mocked<GetRecentWinsUseCase>;
+  let comingUpUseCase: { execute: jest.Mock };
   let businessAuth: { assertCallerOwnsBusiness: jest.Mock };
 
   beforeEach(async () => {
     summaryUseCase = { execute: jest.fn() };
     needsAttentionUseCase = { execute: jest.fn() } as never;
     recentWinsUseCase = { execute: jest.fn() } as never;
+    comingUpUseCase = { execute: jest.fn() };
     businessAuth = {
       assertCallerOwnsBusiness: jest.fn().mockResolvedValue(undefined),
     };
@@ -48,6 +51,7 @@ describe("DashboardController", () => {
         { provide: GetDashboardSummaryUseCase, useValue: summaryUseCase },
         { provide: GetNeedsAttentionUseCase, useValue: needsAttentionUseCase },
         { provide: GetRecentWinsUseCase, useValue: recentWinsUseCase },
+        { provide: GetComingUpUseCase, useValue: comingUpUseCase },
         { provide: BusinessAuthorizationService, useValue: businessAuth },
       ],
     }).compile();
@@ -263,6 +267,52 @@ describe("DashboardController", () => {
         .query({ businessId: BIZ_ID });
       expect(res.status).toBe(200);
       expect(res.body).toEqual({ data: [] });
+    });
+  });
+
+  describe("GET /v1/dashboard/coming-up", () => {
+    const SAMPLE = {
+      timezone: "America/New_York",
+      items: [
+        {
+          runId: "run-1",
+          invoiceId: "inv-1",
+          invoiceNumber: "INV-1037",
+          customerName: "Delta LLC",
+          emailName: "Second reminder",
+          isOwnerAlert: false,
+          sendAt: "2026-12-17T14:00:00.000Z",
+        },
+      ],
+    };
+
+    it("returns 200 with the coming-up emails (default limit 10)", async () => {
+      comingUpUseCase.execute.mockResolvedValue(SAMPLE);
+      const res = await request(app.getHttpServer())
+        .get("/v1/dashboard/coming-up")
+        .query({ businessId: BIZ_ID });
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ data: SAMPLE });
+      expect(comingUpUseCase.execute).toHaveBeenCalledWith(BIZ_ID, 10);
+    });
+
+    it("returns 400 when limit > 50", async () => {
+      const res = await request(app.getHttpServer())
+        .get("/v1/dashboard/coming-up")
+        .query({ businessId: BIZ_ID, limit: 51 });
+      expect(res.status).toBe(400);
+      expect(comingUpUseCase.execute).not.toHaveBeenCalled();
+    });
+
+    it("returns 404 when the business belongs to another account", async () => {
+      businessAuth.assertCallerOwnsBusiness.mockRejectedValueOnce(
+        new BusinessNotFoundError(BIZ_ID),
+      );
+      const res = await request(app.getHttpServer())
+        .get("/v1/dashboard/coming-up")
+        .query({ businessId: BIZ_ID });
+      expect(res.status).toBe(404);
+      expect(comingUpUseCase.execute).not.toHaveBeenCalled();
     });
   });
 });
