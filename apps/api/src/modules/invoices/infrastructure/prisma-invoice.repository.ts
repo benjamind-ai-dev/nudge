@@ -9,7 +9,13 @@ import type {
   InvoiceSequenceStepDetail,
   InvoiceStatus,
 } from "../domain/invoice.entity";
+import {
+  daysPastDue,
+  invoiceBucketWhere,
+  startOfUtcDay,
+} from "../../../common/invoices/invoice-buckets";
 import type {
+  InvoiceBucketTotals,
   InvoiceListFilter,
   InvoiceListResult,
   InvoicePaymentLinkContext,
@@ -181,6 +187,49 @@ export class PrismaInvoiceRepository implements InvoiceRepository {
     };
   }
 
+  async getBucketTotals(businessId: string, now: Date): Promise<InvoiceBucketTotals> {
+    const [notDue, followingUp, notFollowedUp, paid] = await this.prisma.$transaction([
+      this.prisma.invoice.aggregate({
+        where: invoiceBucketWhere("not_due", businessId, now),
+        _sum: { balanceDueCents: true },
+        _count: { _all: true },
+      }),
+      this.prisma.invoice.aggregate({
+        where: invoiceBucketWhere("following_up", businessId, now),
+        _sum: { balanceDueCents: true },
+        _count: { _all: true },
+      }),
+      this.prisma.invoice.aggregate({
+        where: invoiceBucketWhere("not_followed_up", businessId, now),
+        _sum: { balanceDueCents: true },
+        _count: { _all: true },
+        _min: { dueDate: true },
+      }),
+      this.prisma.invoice.aggregate({
+        where: invoiceBucketWhere("paid", businessId, now),
+        _sum: { amountCents: true },
+        _count: { _all: true },
+      }),
+    ]);
+
+    const oldestDueDate = notFollowedUp._min.dueDate;
+    return {
+      notDue: { totalCents: notDue._sum.balanceDueCents ?? 0, count: notDue._count._all },
+      followingUp: {
+        totalCents: followingUp._sum.balanceDueCents ?? 0,
+        count: followingUp._count._all,
+      },
+      notFollowedUp: {
+        totalCents: notFollowedUp._sum.balanceDueCents ?? 0,
+        count: notFollowedUp._count._all,
+        oldestDaysOverdue: oldestDueDate
+          ? daysPastDue(oldestDueDate, startOfUtcDay(now))
+          : null,
+      },
+      paid: { totalCents: paid._sum.amountCents ?? 0, count: paid._count._all },
+    };
+  }
+
   async findDetailById(
     id: string,
     businessId: string,
@@ -246,6 +295,13 @@ export class PrismaInvoiceRepository implements InvoiceRepository {
       where.dueDate = {
         ...(filter.dueAfter !== undefined ? { gte: filter.dueAfter } : {}),
         ...(filter.dueBefore !== undefined ? { lte: filter.dueBefore } : {}),
+      };
+    }
+
+    // Bucket rules are ANDed so they never override the other filters.
+    if (filter.followUpState) {
+      return {
+        AND: [where, invoiceBucketWhere(filter.followUpState, filter.businessId, new Date())],
       };
     }
 
