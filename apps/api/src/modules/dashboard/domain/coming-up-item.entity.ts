@@ -4,7 +4,7 @@ export interface ComingUpItem {
   invoiceId: string;
   invoiceNumber: string | null;
   customerName: string;
-  /** The email's name from the library, or "Step N" when the step has none. */
+  /** The email's name from the library, or "Reminder N" when the step has none. */
   emailName: string;
   /** True when this step alerts the business owner instead of emailing the customer. */
   isOwnerAlert: boolean;

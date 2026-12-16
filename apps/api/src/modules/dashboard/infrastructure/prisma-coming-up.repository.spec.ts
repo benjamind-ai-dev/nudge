@@ -178,12 +178,12 @@ describe("PrismaComingUpRepository (integration)", () => {
       invoiceId: expect.any(String),
       invoiceNumber: "INV-1H",
       customerName: "Delta LLC",
-      emailName: "Step 2",
+      emailName: "Reminder 2",
       isOwnerAlert: false,
       sendAt: new Date(NOW.getTime() + HOUR_MS).toISOString(),
     });
     expect(result.items[1].emailName).toBe("Second reminder");
-    expect(result.items[2]).toMatchObject({ emailName: "Step 3", isOwnerAlert: true });
+    expect(result.items[2]).toMatchObject({ emailName: "Reminder 3", isOwnerAlert: true });
   });
 
   it("leaves out runs the worker is holding: disconnected books or an unpaid account", async () => {
