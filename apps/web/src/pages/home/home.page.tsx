@@ -17,6 +17,7 @@ export function HomePage() {
           {vm.dayOne.show && (
             <DayOneChecklist
               doneCount={vm.dayOne.doneCount}
+              connected={vm.dayOne.connected}
               connectedTitle={vm.dayOne.connectedTitle}
               connectedDetail={vm.dayOne.connectedDetail}
             />

@@ -5,6 +5,8 @@ import { Panel, SectionLabel } from "@/components/common/section";
 
 interface DayOneChecklistProps {
   doneCount: number;
+  /** False while the connection is down: the DISCONNECTED row below has Reconnect. */
+  connected: boolean;
   connectedTitle: string;
   connectedDetail: string;
 }
@@ -28,15 +30,15 @@ const STEPS = [
   },
 ];
 
-export function DayOneChecklist({ doneCount, connectedTitle, connectedDetail }: DayOneChecklistProps) {
+export function DayOneChecklist({ doneCount, connected, connectedTitle, connectedDetail }: DayOneChecklistProps) {
   return (
     <section>
       <SectionLabel className="mb-2.5">Get set up · {doneCount} of 3 done</SectionLabel>
       <Panel highlight className="px-0 py-0">
         <ul>
           <li className="flex items-center gap-[15px] px-5 py-[15px]">
-            <Badge variant="info" className="w-[92px] flex-none justify-center">
-              DONE
+            <Badge variant={connected ? "info" : "problem"} className="w-[92px] flex-none justify-center">
+              {connected ? "DONE" : "STEP 1"}
             </Badge>
             <div className="min-w-0 flex-1 text-[14.5px] text-muted-foreground">
               {connectedTitle}

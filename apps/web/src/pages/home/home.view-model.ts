@@ -315,7 +315,8 @@ export function useHomeViewModel() {
     reply: ReplyItem;
   } | null>(null);
   const [replyNote, setReplyNote] = useState<string | null>(null);
-  const [rowError, setRowError] = useState<string | null>(null);
+  // A note about one row shows only while that row is listed (rowId null: about the list).
+  const [rowError, setRowError] = useState<{ text: string; rowId: string | null } | null>(null);
 
   const items = useMemo(() => needsYouQuery.data?.items ?? [], [needsYouQuery.data]);
   const isNewAccount = needsYouQuery.data?.isNewAccount ?? false;
@@ -444,7 +445,7 @@ export function useHomeViewModel() {
     } else if (result === "changed" && !replyInList) {
       // A kept copy past the list's cut can't show the newer text: back to the list.
       setOpenReply(null);
-      setRowError(CHANGED_ROW_NOTE);
+      setRowError({ text: CHANGED_ROW_NOTE, rowId: null });
     } else {
       setReplyNote(result === "changed" ? CHANGED_NOTE : FAILED_NOTE);
     }
@@ -454,7 +455,7 @@ export function useHomeViewModel() {
     const row = items.find((i) => i.type === "disconnected");
     const rowProvider = row?.type === "disconnected" ? row.provider : provider;
     if (rowProvider !== "quickbooks" && rowProvider !== "xero") {
-      setRowError(RECONNECT_FAILED_NOTE);
+      setRowError({ text: RECONNECT_FAILED_NOTE, rowId: row?.id ?? null });
       return;
     }
     setRowError(null);
@@ -462,7 +463,7 @@ export function useHomeViewModel() {
       const { oauthUrl } = await authorize.mutateAsync({ businessId, provider: rowProvider });
       window.location.href = oauthUrl;
     } catch {
-      setRowError(RECONNECT_FAILED_NOTE);
+      setRowError({ text: RECONNECT_FAILED_NOTE, rowId: row?.id ?? null });
     }
   }, [authorize, businessId, items, provider]);
 
@@ -470,7 +471,9 @@ export function useHomeViewModel() {
     async (messageId: string) => {
       setRowError(null);
       const result = await handle(messageId);
-      if (result !== "done") setRowError(result === "changed" ? CHANGED_ROW_NOTE : FAILED_NOTE);
+      if (result !== "done") {
+        setRowError({ text: result === "changed" ? CHANGED_ROW_NOTE : FAILED_NOTE, rowId: messageId });
+      }
     },
     [handle],
   );
@@ -522,7 +525,8 @@ export function useHomeViewModel() {
       isError: needsYouError,
       onRetry: () => void needsYouQuery.refetch(),
       isSaving: markHandled.isPending,
-      actionError: rowError,
+      actionError:
+        rowError && (rowError.rowId === null || items.some((i) => i.id === rowError.rowId)) ? rowError.text : null,
       onOpenReply,
       onHandle: onHandleRow,
       onReconnect,
@@ -543,7 +547,9 @@ export function useHomeViewModel() {
     },
     dayOne: {
       show: isNewAccount,
-      doneCount: 1,
+      // Step 1 is done only while the connection works (a DISCONNECTED row says otherwise).
+      connected: !items.some((i) => i.type === "disconnected"),
+      doneCount: items.some((i) => i.type === "disconnected") ? 0 : 1,
       connectedTitle: `Connect ${providerName(provider) || "your accounting system"}`,
       connectedDetail: openInvoices === null ? "" : `${plural(openInvoices, "open invoice", "open invoices")} imported`,
     },

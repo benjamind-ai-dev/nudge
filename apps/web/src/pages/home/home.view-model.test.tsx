@@ -409,6 +409,7 @@ describe("useHomeViewModel", () => {
       expect(result.current.greeting).toBe("Welcome to Nudge");
       expect(result.current.dayOne).toEqual({
         show: true,
+        connected: true,
         doneCount: 1,
         connectedTitle: "Connect QuickBooks",
         connectedDetail: "17 open invoices imported",
@@ -427,6 +428,22 @@ describe("useHomeViewModel", () => {
 
     it("always shows the list for an account past day one", () => {
       expect(renderHook(() => useHomeViewModel()).result.current.needsYou.show).toBe(true);
+    });
+
+    it("drops a row's error note once that row leaves the list", async () => {
+      needsYou = ok({ items: [all[0], all[4]], total: 2, isNewAccount: false });
+      const { result, rerender } = renderHook(() => useHomeViewModel());
+      await act(() => result.current.needsYou.onReconnect());
+      expect(result.current.needsYou.actionError).toBe("Couldn't start reconnecting. Try again.");
+      needsYou = ok({ items: [all[4]], total: 1, isNewAccount: false }); // reconnected elsewhere
+      rerender();
+      expect(result.current.needsYou.actionError).toBeNull();
+    });
+
+    it("doesn't tick 'Connect' on day one while the connection is down", () => {
+      needsYou = ok({ items: [all[0]], total: 1, isNewAccount: true });
+      const { result } = renderHook(() => useHomeViewModel());
+      expect(result.current.dayOne).toMatchObject({ connected: false, doneCount: 0 });
     });
 
     it("reconnects by starting the provider's sign-in for this business", async () => {
