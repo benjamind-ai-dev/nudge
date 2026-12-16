@@ -90,6 +90,28 @@ describe("UserQueryProvider (RD-18): one query cache per signed-in user", () => 
     expect(new Set(clients).size).toBe(1);
   });
 
+  it("a response cached while signed out is not served to whoever signs in", async () => {
+    session(null);
+    const { rerender } = render(<App tick={0} />);
+    const client = clients[0];
+    act(() => client.setQueryData(["leftover"], "signed-out 401"));
+    session("user_a");
+    rerender(<App tick={1} />);
+    await waitFor(() => expect(client.getQueryData(["leftover"])).toBeUndefined());
+  });
+
+  it("a page that mounts in the same render as sign-in still loads", async () => {
+    session(null);
+    const { rerender } = render(
+      <UserQueryProvider>
+        <p data-testid="page">sign-in form</p>
+      </UserQueryProvider>,
+    );
+    session("user_a");
+    rerender(<App tick={1} />);
+    await waitFor(() => expect(pageText()).toBe("user_a's invoices"));
+  });
+
   it("empties the old user's cache once the next user has their own", async () => {
     const { rerender } = await signedInAsA();
     const clientA = clients[0];

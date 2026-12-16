@@ -56,7 +56,7 @@ export function AccountMenu({
       <DropdownMenuContent side={side} align={align} className="w-60">
         <DropdownMenuLabel className="font-normal">
           <span className="block truncate text-sm text-foreground">{userName ?? "Signed in"}</span>
-          {accountEmail && (
+          {accountEmail && accountEmail !== userName && (
             <span className="block truncate text-xs text-muted-foreground">{accountEmail}</span>
           )}
         </DropdownMenuLabel>
