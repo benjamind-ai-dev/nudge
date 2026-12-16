@@ -1,15 +1,22 @@
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import { MemoryRouter } from "react-router";
 import type { ReactNode } from "react";
 import type { BusinessWithConnections } from "../api/businesses.api";
 
-vi.mock("@clerk/clerk-react", () => ({ useUser: vi.fn() }));
+vi.mock("@clerk/clerk-react", () => ({ useUser: vi.fn(), useClerk: vi.fn() }));
+vi.mock("../queries/use-session", () => ({ useClearServerCache: vi.fn() }));
+const navigate = vi.fn();
+vi.mock("react-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react-router")>()),
+  useNavigate: () => navigate,
+}));
 vi.mock("../queries/use-businesses", () => ({ useBusinesses: vi.fn() }));
 vi.mock("../lib/hooks/use-active-business-id", () => ({ useActiveBusinessId: vi.fn() }));
 vi.mock("../lib/hooks/use-now", () => ({ useNow: vi.fn() }));
 
-import { useUser } from "@clerk/clerk-react";
+import { useClerk, useUser } from "@clerk/clerk-react";
+import { useClearServerCache } from "../queries/use-session";
 import { useBusinesses } from "../queries/use-businesses";
 import { useActiveBusinessId } from "../lib/hooks/use-active-business-id";
 import { useNow } from "../lib/hooks/use-now";
@@ -203,5 +210,61 @@ describe("useAppLayoutViewModel", () => {
     const { result } = renderHook(() => useAppLayoutViewModel(), { wrapper: wrapperAt("/dashboard") });
     expect(result.current.accountName).toBe("Dana Owner");
     expect(result.current.syncStatus).toBeNull();
+  });
+});
+
+describe("useAppLayoutViewModel — sign out (RD-18)", () => {
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <MemoryRouter initialEntries={["/dashboard"]}>{children}</MemoryRouter>
+  );
+  const calls: string[] = [];
+  const signOut = vi.fn();
+  const clearCache = vi.fn(() => calls.push("clearCache"));
+
+  beforeEach(() => {
+    calls.length = 0;
+    signOut.mockReset().mockImplementation(async () => {
+      calls.push("signOut");
+    });
+    navigate.mockReset().mockImplementation(() => calls.push("navigate"));
+    clearCache.mockClear();
+    vi.mocked(useNow).mockReturnValue(NOW);
+    vi.mocked(useUser).mockReturnValue({
+      user: { fullName: "Dana Owner", primaryEmailAddress: { emailAddress: "owner@northwind.test" } },
+    } as unknown as ReturnType<typeof useUser>);
+    vi.mocked(useClerk).mockReturnValue({ signOut } as unknown as ReturnType<typeof useClerk>);
+    vi.mocked(useClearServerCache).mockReturnValue(clearCache);
+    vi.mocked(useActiveBusinessId).mockReturnValue({
+      businessId: "biz-1",
+      senderName: "Northwind",
+      isLoading: false,
+      hasMultiple: false,
+    });
+    vi.mocked(useBusinesses).mockReturnValue({
+      data: [makeBusiness()],
+    } as unknown as ReturnType<typeof useBusinesses>);
+  });
+
+  it("signs out of Clerk, then drops every cached response, then lands on /sign-in", async () => {
+    const { result } = renderHook(() => useAppLayoutViewModel(), { wrapper });
+    await act(() => result.current.signOut());
+    expect(calls).toEqual(["signOut", "clearCache", "navigate"]);
+    expect(navigate).toHaveBeenCalledWith("/sign-in", { replace: true });
+    expect(result.current.signOutError).toBeNull();
+  });
+
+  it("keeps the session and the data, and says so, when Clerk fails", async () => {
+    signOut.mockRejectedValueOnce(new Error("network"));
+    const { result } = renderHook(() => useAppLayoutViewModel(), { wrapper });
+    await act(() => result.current.signOut());
+    expect(clearCache).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(result.current.signOutError).toBe("Couldn't sign out. Try again.");
+  });
+
+  it("is not signing out until asked", () => {
+    const { result } = renderHook(() => useAppLayoutViewModel(), { wrapper });
+    expect(result.current.isSigningOut).toBe(false);
+    expect(signOut).not.toHaveBeenCalled();
   });
 });

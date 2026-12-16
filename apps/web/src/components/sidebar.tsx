@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import { FileText, House, Mail, Settings, type LucideIcon } from "lucide-react";
 import { cn } from "../lib/utils";
+import { AccountMenu } from "./account-menu";
 import { Avatar, Logo } from "./logo";
 import type { NavIcon, ShellNavItem } from "./app-layout.view-model";
 
@@ -16,13 +17,24 @@ interface SidebarProps {
   accountName: string;
   accountEmail: string;
   accountInitials: string;
+  onSignOut: () => void;
+  isSigningOut: boolean;
+  signOutError: string | null;
 }
 
 /**
  * Desktop: a 248px sticky column (logo, 4 items, user card).
  * At 820px and below: a fixed bottom tab bar with the same 4 items.
  */
-export function Sidebar({ navItems, accountName, accountEmail, accountInitials }: SidebarProps) {
+export function Sidebar({
+  navItems,
+  accountName,
+  accountEmail,
+  accountInitials,
+  onSignOut,
+  isSigningOut,
+  signOutError,
+}: SidebarProps) {
   return (
     <aside
       className={cn(
@@ -56,16 +68,24 @@ export function Sidebar({ navItems, accountName, accountEmail, accountInitials }
         })}
       </nav>
 
-      <Link
-        to="/settings"
-        className="mt-auto hidden items-center gap-2.5 border-t border-sidebar-border px-2.5 pt-3 text-[12.5px] text-sidebar-foreground shell:flex"
-      >
-        <Avatar initials={accountInitials} />
-        <span className="min-w-0">
-          <span className="block truncate">{accountName}</span>
-          {accountEmail && <span className="block truncate opacity-70">{accountEmail}</span>}
-        </span>
-      </Link>
+      <div className="mt-auto hidden border-t border-sidebar-border pt-3 shell:block">
+        <AccountMenu
+          triggerClassName="flex w-full items-center gap-2.5 px-2.5 py-1 text-left text-[12.5px] text-sidebar-foreground transition-colors hover:text-sidebar-active-foreground"
+          accountName={accountName}
+          accountEmail={accountEmail}
+          onSignOut={onSignOut}
+          isSigningOut={isSigningOut}
+          signOutError={signOutError}
+          side="top"
+          align="start"
+        >
+          <Avatar initials={accountInitials} />
+          <span className="min-w-0">
+            <span className="block truncate">{accountName}</span>
+            {accountEmail && <span className="block truncate opacity-70">{accountEmail}</span>}
+          </span>
+        </AccountMenu>
+      </div>
     </aside>
   );
 }

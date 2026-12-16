@@ -1,7 +1,8 @@
-import { useMemo } from "react";
-import { useLocation } from "react-router";
-import { useUser } from "@clerk/clerk-react";
+import { useCallback, useMemo, useState } from "react";
+import { useLocation, useNavigate } from "react-router";
+import { useClerk, useUser } from "@clerk/clerk-react";
 import { useBusinesses, type BusinessWithConnections } from "../queries/use-businesses";
+import { useClearServerCache } from "../queries/use-session";
 import { useActiveBusinessId } from "../lib/hooks/use-active-business-id";
 import { useNow } from "../lib/hooks/use-now";
 
@@ -120,11 +121,36 @@ export function useAppLayoutViewModel() {
   const accountName = business?.name ?? user?.fullName ?? "Account";
   const accountEmail = user?.primaryEmailAddress?.emailAddress ?? "";
 
+  // Sign out (RD-18): end the Clerk session first, then drop every cached
+  // response so the next account on this browser never sees this one's data.
+  const clerk = useClerk();
+  const clearServerCache = useClearServerCache();
+  const navigate = useNavigate();
+  const [isSigningOut, setIsSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
+
+  const signOut = useCallback(async () => {
+    setSignOutError(null);
+    setIsSigningOut(true);
+    try {
+      await clerk.signOut();
+    } catch {
+      setIsSigningOut(false);
+      setSignOutError("Couldn't sign out. Try again.");
+      return;
+    }
+    clearServerCache();
+    navigate("/sign-in", { replace: true });
+  }, [clerk, clearServerCache, navigate]);
+
   return {
     navItems,
     syncStatus,
     accountName,
     accountEmail,
     accountInitials: initials(accountName),
+    signOut,
+    isSigningOut,
+    signOutError,
   };
 }
