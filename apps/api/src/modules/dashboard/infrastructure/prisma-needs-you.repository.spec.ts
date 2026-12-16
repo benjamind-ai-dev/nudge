@@ -156,6 +156,15 @@ describe("PrismaNeedsYouRepository (integration)", () => {
     await prisma.$disconnect();
   });
 
+  it("only asks to reconnect the business's current accounting provider", async () => {
+    const b = await seedBusiness();
+    // An old Xero connection left in error after the business moved to QuickBooks.
+    await prisma.connection.create({
+      data: { businessId: b.businessId, provider: "xero", accessToken: "enc", refreshToken: "enc", tokenExpiresAt: IN_TEN_DAYS, status: "error" },
+    });
+    expect((await repo.list(b.businessId, NOW, 10)).items.some((i) => i.type === "disconnected")).toBe(false);
+  });
+
   it("is empty for a new account, and says it is new until a follow-up was ever started", async () => {
     const b = await seedBusiness();
     const customer = await addCustomer(b, "Pine & Co");
@@ -247,7 +256,7 @@ describe("PrismaNeedsYouRepository (integration)", () => {
       expect(result.isNewAccount).toBe(false);
 
       const [disconnected, reply, overdue, emailProblem, call, disputed] = result.items;
-      expect(disconnected).toMatchObject({ type: "disconnected", provider: "quickbooks" });
+      expect(disconnected).toEqual({ type: "disconnected", id: expect.any(String), provider: "quickbooks" });
       expect(reply).toEqual({
         type: "reply",
         id: ids.acmeNew,
@@ -261,7 +270,10 @@ describe("PrismaNeedsYouRepository (integration)", () => {
       expect(overdue).toEqual({ type: "overdue", id: "overdue", count: 2, totalCents: 150_075, oldestDaysOverdue: 21 });
       expect(emailProblem).toMatchObject({ type: "email_problem", customerName: "Bolt Inc", email: "ap@bolt.test", problem: "bounced" });
       expect(call).toMatchObject({ type: "call", id: ids.kiteAlert, invoiceNumber: "INV-3001", customerName: "Kite Studio", balanceDueCents: 420_000 });
-      expect(disputed).toMatchObject({ type: "disputed", invoiceNumber: "INV-1051", customerName: "Harbor Foods", balanceDueCents: 88_000 });
+      expect(disputed).toEqual({
+        type: "disputed", id: expect.any(String), invoiceId: expect.any(String),
+        invoiceNumber: "INV-1051", customerName: "Harbor Foods", balanceDueCents: 88_000,
+      });
     });
 
     it("returns the first rows up to the limit, with the full total", async () => {
@@ -301,6 +313,43 @@ describe("PrismaNeedsYouRepository (integration)", () => {
 
       expect((await prisma.message.findUniqueOrThrow({ where: { id: alert } })).handledAt).toEqual(NOW);
       expect((await repo.list(b.businessId, NOW, 10)).items.some((i) => i.type === "call")).toBe(false);
+    });
+
+    it("brings a reply back when the customer replies again after it was handled", async () => {
+      const { b, newReply } = await seedHandled();
+      await repo.markHandled(b.businessId, newReply, NOW);
+      // The worker records a new reply on the same message (same thread).
+      const later = new Date(NOW.getTime() + DAY_MS);
+      await prisma.message.update({ where: { id: newReply }, data: { repliedAt: later, replyBody: "We dispute the amount" } });
+
+      const reply = (await repo.list(b.businessId, later, 10)).items.find((i) => i.type === "reply");
+      expect(reply).toMatchObject({ id: newReply, replyText: "We dispute the amount" });
+    });
+
+    it("clears every call alert on the invoice, whichever one is shown", async () => {
+      const { b, alert } = await seedHandled();
+      const shown = await prisma.message.findUniqueOrThrow({ where: { id: alert } });
+      // A second alert on the same invoice, created later but sent earlier than the shown one.
+      const run3 = await addRun(b, shown.invoiceId);
+      const other = await addMessage(b, {
+        runId: run3, invoiceId: shown.invoiceId, customerId: shown.customerId, stepId: b.alertStepId,
+        to: "owner@test", isOwnerAlert: true, sentAt: daysAgo(9),
+      });
+
+      expect(await repo.markHandled(b.businessId, alert, NOW)).toBe(true);
+      expect((await prisma.message.findUniqueOrThrow({ where: { id: other } })).handledAt).toEqual(NOW);
+      expect((await repo.list(b.businessId, NOW, 10)).items.some((i) => i.type === "call")).toBe(false);
+    });
+
+    it("refuses an alert Home doesn't show (failed to send, or the invoice is paid)", async () => {
+      const { b, alert } = await seedHandled();
+      await prisma.message.update({ where: { id: alert }, data: { status: "failed" } });
+      expect(await repo.markHandled(b.businessId, alert, NOW)).toBe(false);
+
+      const paid = await seedHandled();
+      const inv = (await prisma.message.findUniqueOrThrow({ where: { id: paid.alert } })).invoiceId;
+      await prisma.invoice.update({ where: { id: inv }, data: { status: "paid", balanceDueCents: 0 } });
+      expect(await repo.markHandled(paid.b.businessId, paid.alert, NOW)).toBe(false);
     });
 
     it("refuses another business's message, a plain message and an unknown id", async () => {

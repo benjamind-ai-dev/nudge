@@ -17,6 +17,13 @@ import { Prisma } from "@prisma/client";
  * `m` and `c` are the aliases the caller gives `messages` and `customers`.
  */
 export function deadAddressMessageSql(m = "m", c = "c"): Prisma.Sql {
+  // Aliases go into the SQL as written: allow plain identifiers only, and not
+  // the inner subquery's own alias.
+  for (const alias of [m, c]) {
+    if (!/^[a-z_][a-z0-9_]*$/.test(alias) || alias === "dead_newer") {
+      throw new Error(`deadAddressMessageSql: bad alias "${alias}"`);
+    }
+  }
   const M = Prisma.raw(m);
   const C = Prisma.raw(c);
   return Prisma.sql`
@@ -29,13 +36,13 @@ export function deadAddressMessageSql(m = "m", c = "c"): Prisma.Sql {
     AND ${M}.is_owner_alert = false
     AND NOT EXISTS (
       SELECT 1
-      FROM messages n
-      WHERE n.customer_id = ${M}.customer_id
-        AND n.business_id = ${M}.business_id
-        AND n.channel = 'email'
-        AND lower(trim(n.recipient_email)) = lower(trim(${M}.recipient_email))
-        AND n.created_at > ${M}.updated_at
-        AND n.is_owner_alert = false
-        AND n.status IN ('sent', 'delivered')
+      FROM messages dead_newer
+      WHERE dead_newer.customer_id = ${M}.customer_id
+        AND dead_newer.business_id = ${M}.business_id
+        AND dead_newer.channel = 'email'
+        AND lower(trim(dead_newer.recipient_email)) = lower(trim(${M}.recipient_email))
+        AND dead_newer.created_at > ${M}.updated_at
+        AND dead_newer.is_owner_alert = false
+        AND dead_newer.status IN ('sent', 'delivered')
     )`;
 }

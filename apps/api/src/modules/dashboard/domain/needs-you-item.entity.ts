@@ -8,7 +8,6 @@ export type NeedsYouItem =
       type: "disconnected";
       id: string;
       provider: string;
-      since: string; // ISO 8601 UTC
     }
   | {
       /** A customer replied to a follow-up email. → Read (reply sheet: reply by email, mark handled) */
@@ -57,7 +56,6 @@ export type NeedsYouItem =
       invoiceNumber: string | null;
       customerName: string;
       balanceDueCents: number;
-      since: string;
     };
 
 export type NeedsYouType = NeedsYouItem["type"];

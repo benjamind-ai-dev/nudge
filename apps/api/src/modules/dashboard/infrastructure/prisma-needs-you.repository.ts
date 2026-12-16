@@ -1,5 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common";
-import { deadAddressMessageSql, type PrismaClient } from "@nudge/database";
+import { deadAddressMessageSql, type Prisma, type PrismaClient } from "@nudge/database";
 import { PRISMA_CLIENT } from "../../../common/database/database.module";
 import {
   UNPAID_STATUSES,
@@ -40,6 +40,15 @@ interface CallRow {
 
 const UNPAID = [...UNPAID_STATUSES];
 
+/** Owner alerts a call row can show: sent, on an invoice that is still unpaid (same rule as `calls()`). */
+function callAlertWhere(businessId: string): Prisma.MessageWhereInput {
+  return {
+    isOwnerAlert: true,
+    status: { in: ["sent", "delivered"] },
+    invoice: { businessId, status: { in: UNPAID }, balanceDueCents: { gt: 0 } },
+  };
+}
+
 @Injectable()
 export class PrismaNeedsYouRepository implements NeedsYouRepository {
   constructor(@Inject(PRISMA_CLIENT) private readonly prisma: PrismaClient) {}
@@ -70,50 +79,54 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
   }
 
   async markHandled(businessId: string, messageId: string, now: Date): Promise<boolean> {
+    // Only what Home lists can be handled: a reply, or an alert on a call row.
     const message = await this.prisma.message.findFirst({
       where: {
         id: messageId,
         businessId,
-        OR: [{ repliedAt: { not: null } }, { isOwnerAlert: true }],
+        OR: [{ repliedAt: { not: null } }, callAlertWhere(businessId)],
       },
-      select: { invoiceId: true, repliedAt: true, isOwnerAlert: true, sentAt: true, createdAt: true },
+      select: { invoiceId: true, repliedAt: true, isOwnerAlert: true },
     });
     if (!message) return false;
 
     // Home shows one row per invoice (its latest reply or alert), so handling
-    // it handles that invoice's earlier ones too. Already handled keeps its time.
+    // it handles that invoice's other ones too. Already handled keeps its time.
+    if (message.isOwnerAlert) {
+      await this.prisma.message.updateMany({
+        where: { ...callAlertWhere(businessId), businessId, invoiceId: message.invoiceId, handledAt: null },
+        data: { handledAt: now },
+      });
+      return true;
+    }
+    const repliedAt = message.repliedAt ?? now;
     await this.prisma.message.updateMany({
-      where: message.isOwnerAlert
-        ? {
-            businessId,
-            invoiceId: message.invoiceId,
-            isOwnerAlert: true,
-            handledAt: null,
-            createdAt: { lte: message.createdAt },
-          }
-        : {
-            businessId,
-            invoiceId: message.invoiceId,
-            handledAt: null,
-            repliedAt: { not: null, lte: message.repliedAt ?? now },
-          },
+      where: {
+        businessId,
+        invoiceId: message.invoiceId,
+        repliedAt: { not: null, lte: repliedAt },
+        // Not handled since its latest reply (a newer reply reopens it).
+        OR: [{ handledAt: null }, { handledAt: { lt: repliedAt } }],
+      },
       data: { handledAt: now },
     });
     return true;
   }
 
+  /** The business's current accounting provider, when its connection is not connected. */
   private async disconnected(businessId: string): Promise<NeedsYouItem[]> {
-    const connections = await this.prisma.connection.findMany({
-      where: { businessId, status: { not: "connected" } },
-      select: { id: true, provider: true, updatedAt: true },
-      orderBy: { updatedAt: "desc" },
+    const business = await this.prisma.business.findFirst({
+      where: { id: businessId },
+      select: { accountingProvider: true },
     });
-    return connections.map((c) => ({
-      type: "disconnected" as const,
-      id: `disconnected:${c.id}`,
-      provider: c.provider,
-      since: c.updatedAt.toISOString(),
-    }));
+    if (!business) return [];
+    const connection = await this.prisma.connection.findFirst({
+      where: { businessId, provider: business.accountingProvider, status: { not: "connected" } },
+      select: { id: true, provider: true },
+    });
+    return connection
+      ? [{ type: "disconnected", id: `disconnected:${connection.id}`, provider: connection.provider }]
+      : [];
   }
 
   /** The latest reply on each invoice that the owner hasn't handled, newest first. */
@@ -133,7 +146,8 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
         JOIN customers c ON c.id = m.customer_id AND c.business_id = m.business_id
         WHERE m.business_id = ${businessId}::uuid
           AND m.replied_at IS NOT NULL
-          AND m.handled_at IS NULL
+          -- A reply that came in after "Mark handled" needs the owner again.
+          AND (m.handled_at IS NULL OR m.handled_at < m.replied_at)
         ORDER BY m.invoice_id, m.replied_at DESC
       ) latest
       ORDER BY replied_at DESC
@@ -259,7 +273,6 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
         id: true,
         invoiceNumber: true,
         balanceDueCents: true,
-        updatedAt: true,
         customer: { select: { companyName: true } },
       },
       orderBy: { updatedAt: "desc" },
@@ -271,7 +284,6 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
       invoiceNumber: i.invoiceNumber,
       customerName: i.customer.companyName,
       balanceDueCents: i.balanceDueCents,
-      since: i.updatedAt.toISOString(),
     }));
   }
 }
