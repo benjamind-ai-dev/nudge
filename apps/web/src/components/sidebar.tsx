@@ -68,10 +68,16 @@ export function Sidebar({
               <Icon className="size-[21px] flex-none shell:size-[18px]" strokeWidth={1.6} />
               <span>{label}</span>
               {count !== null && (
-                <span className="hidden rounded-full bg-sidebar-active px-1.5 font-mono text-[11.5px] text-sidebar-active-foreground shell:ml-auto shell:inline">
-                  {count}
-                  <span className="sr-only">{` need${count === 1 ? "s" : ""} you`}</span>
-                </span>
+                <>
+                  <span
+                    aria-hidden="true"
+                    className="hidden rounded-full bg-sidebar-active px-1.5 font-mono text-[11.5px] text-sidebar-active-foreground shell:ml-auto shell:inline"
+                  >
+                    {count}
+                  </span>
+                  {/* Outside the badge, which phones hide: screen readers hear it at every width. */}
+                  <span className="sr-only">{`, ${count} need${count === 1 ? "s" : ""} you`}</span>
+                </>
               )}
             </Link>
           );

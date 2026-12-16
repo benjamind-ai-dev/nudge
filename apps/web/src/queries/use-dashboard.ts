@@ -74,8 +74,9 @@ export function useNeedsYou(businessId: string, { poll = false }: { poll?: boole
     queryFn: ({ signal }) =>
       getNeedsYou({ businessId, limit: NEEDS_YOU_LIMIT }, { signal }).then((r) => r.data),
     enabled: Boolean(businessId),
-    // Replies and alerts arrive any time: fresh whenever a page using it opens.
-    staleTime: 0,
+    // A heavy query the sidebar reads on every page: re-fetched at most every
+    // 30s on navigation; Home's minute poll keeps it fresh while it's open.
+    staleTime: 30_000,
     refetchInterval: poll ? 60_000 : false,
   });
 }

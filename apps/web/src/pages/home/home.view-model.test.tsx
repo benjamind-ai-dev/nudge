@@ -105,6 +105,8 @@ beforeEach(() => {
 describe("describePastTime", () => {
   it("says today, yesterday, a date this year, and adds the year for an older one", () => {
     expect(describePastTime(new Date("2026-12-16T13:42:00Z"), NOW, TZ)).toBe("Today 8:42");
+    // A reply stamped just after the browser's midnight (clock skew) is still today.
+    expect(describePastTime(new Date("2026-12-17T05:01:00Z"), NOW, TZ)).toMatch(/^Today /);
     expect(describePastTime(new Date("2026-12-15T21:05:00Z"), NOW, TZ)).toBe("Yesterday 16:05");
     expect(describePastTime(new Date("2026-12-14T15:00:00Z"), NOW, TZ)).toBe("Mon 14 Dec");
     expect(describePastTime(new Date("2025-12-14T15:00:00Z"), NOW, TZ)).toBe("Sun 14 Dec 2025");
@@ -540,6 +542,18 @@ describe("useHomeViewModel", () => {
           messageId: "msg-reply",
           seenAt: again.repliedAt,
         });
+      });
+
+      it("stays open when newer rows push the open reply past the first 20", () => {
+        needsYou = ok({ items: [reply], total: 1, isNewAccount: false });
+        const { result, rerender } = renderHook(() => useHomeViewModel());
+        act(() => result.current.needsYou.onOpenReply("msg-reply"));
+
+        // The list is cut at 20 and the reply is now row 21: still needs the owner.
+        const others = Array.from({ length: 20 }, (_, i) => ({ ...all[5], id: `d-${i}`, invoiceId: `inv-d-${i}` }));
+        needsYou = ok({ items: others, total: 21, isNewAccount: false });
+        rerender();
+        expect(result.current.replySheet).toMatchObject({ isOpen: true, text: reply.replyText, note: null });
       });
 
       it("doesn't reopen by itself after the open reply left the list", () => {

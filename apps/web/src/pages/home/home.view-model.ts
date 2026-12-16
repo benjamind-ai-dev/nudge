@@ -134,7 +134,8 @@ export function describeSendTime(sendAt: Date, now: Date, timeZone: string): str
 export function describePastTime(at: Date, now: Date, timeZone: string): string {
   const then = zonedParts(at, timeZone);
   const today = zonedParts(now, timeZone);
-  if (then.dayKey === today.dayKey) return `Today ${then.time}`;
+  // ">=": a time a little ahead of this browser's clock is still today.
+  if (then.dayKey >= today.dayKey) return `Today ${then.time}`;
   if (nextDayKey(then.dayKey) === today.dayKey) return `Yesterday ${then.time}`;
   // Replies stay until handled: an old one must not read as this week's.
   const otherYear = then.dayKey.slice(0, 4) !== today.dayKey.slice(0, 4);
@@ -232,6 +233,8 @@ function toNeedsYouRow(item: NeedsYouItem, provider: string): NeedsYouRow {
   }
 }
 
+type ReplyItem = Extract<NeedsYouItem, { type: "reply" }>;
+
 /** "Reply by email" link; each side of the address encoded, so `#`, `?` or `&` can't break it. */
 function mailtoFor(email: string, invoiceNumber: string | null): string {
   const at = email.lastIndexOf("@");
@@ -303,7 +306,14 @@ export function useHomeViewModel() {
   // it in the list (another email of the same invoice), the sheet moves to it.
   // `repliedAt`: the reply time the owner has read; "Mark handled" sends it, so a
   // reply they haven't seen (same email or another) is never cleared.
-  const [openReply, setOpenReply] = useState<{ id: string; invoiceId: string; repliedAt: string } | null>(null);
+  // `reply`: what was last shown, kept for when the list is cut at NEEDS_YOU_LIMIT and
+  // the reply sits past it (still needs the owner, just not in the first rows).
+  const [openReply, setOpenReply] = useState<{
+    id: string;
+    invoiceId: string;
+    repliedAt: string;
+    reply: ReplyItem;
+  } | null>(null);
   const [replyNote, setReplyNote] = useState<string | null>(null);
   const [rowError, setRowError] = useState<string | null>(null);
 
@@ -373,7 +383,7 @@ export function useHomeViewModel() {
       const item = items.find((i) => i.id === messageId);
       if (item?.type !== "reply") return;
       setReplyNote(null);
-      setOpenReply({ id: item.id, invoiceId: item.invoiceId, repliedAt: item.repliedAt });
+      setOpenReply({ id: item.id, invoiceId: item.invoiceId, repliedAt: item.repliedAt, reply: item });
     },
     [items],
   );
@@ -385,9 +395,12 @@ export function useHomeViewModel() {
   // The reply the sheet shows: the one opened, or the newer one that replaced it on that invoice.
   const shownReply = useMemo(() => {
     if (!openReply) return undefined;
-    const replies = items.filter((i): i is Extract<NeedsYouItem, { type: "reply" }> => i.type === "reply");
-    return replies.find((r) => r.id === openReply.id) ?? replies.find((r) => r.invoiceId === openReply.invoiceId);
-  }, [items, openReply]);
+    const replies = items.filter((i): i is ReplyItem => i.type === "reply");
+    const live = replies.find((r) => r.id === openReply.id) ?? replies.find((r) => r.invoiceId === openReply.invoiceId);
+    // Not in a cut-off list doesn't mean handled: keep what the owner is reading.
+    const listIsCut = items.length < (needsYouQuery.data?.total ?? 0);
+    return live ?? (listIsCut ? openReply.reply : undefined);
+  }, [items, openReply, needsYouQuery.data?.total]);
 
   // The sheet now shows a reply the owner hadn't read when they opened it.
   const replyChanged =
@@ -405,7 +418,12 @@ export function useHomeViewModel() {
     if (!shownReply || !openReply) return;
     if (replyChanged) {
       // First click after the text changed: it has now been seen; the next click sends.
-      setOpenReply({ id: shownReply.id, invoiceId: shownReply.invoiceId, repliedAt: shownReply.repliedAt });
+      setOpenReply({
+        id: shownReply.id,
+        invoiceId: shownReply.invoiceId,
+        repliedAt: shownReply.repliedAt,
+        reply: shownReply,
+      });
       setReplyNote(SEEN_NOTE);
       return;
     }
