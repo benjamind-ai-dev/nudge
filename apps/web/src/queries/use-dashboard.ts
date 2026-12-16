@@ -63,14 +63,20 @@ export function useComingUp(businessId: string, limit = 10) {
   });
 }
 
-export function useNeedsYou(businessId: string, limit = NEEDS_YOU_LIMIT) {
+/**
+ * Home's "Needs you" list (and the sidebar count, from the same cache entry).
+ * `poll`: re-check every minute; only Home asks for it, so other pages don't
+ * run the list query all day.
+ */
+export function useNeedsYou(businessId: string, { poll = false }: { poll?: boolean } = {}) {
   return useQuery({
-    queryKey: dashboardKeys.needsYou(businessId, limit),
-    queryFn: ({ signal }) => getNeedsYou({ businessId, limit }, { signal }).then((r) => r.data),
+    queryKey: dashboardKeys.needsYou(businessId, NEEDS_YOU_LIMIT),
+    queryFn: ({ signal }) =>
+      getNeedsYou({ businessId, limit: NEEDS_YOU_LIMIT }, { signal }).then((r) => r.data),
     enabled: Boolean(businessId),
-    // Replies and alerts arrive any time: fresh on open, and kept fresh while Home is open.
+    // Replies and alerts arrive any time: fresh whenever a page using it opens.
     staleTime: 0,
-    refetchInterval: 60_000,
+    refetchInterval: poll ? 60_000 : false,
   });
 }
 

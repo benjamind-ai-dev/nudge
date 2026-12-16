@@ -33,6 +33,7 @@ let summary: QueryState<DashboardSummary>;
 let wins: QueryState<RecentWinItem[]>;
 let needsYou: QueryState<NeedsYou>;
 let markHandled: { mutateAsync: ReturnType<typeof vi.fn>; isPending: boolean };
+let authorize: { mutateAsync: ReturnType<typeof vi.fn>; isPending: boolean };
 
 vi.mock("../../queries/use-invoices", () => ({ useInvoiceBuckets: () => buckets }));
 vi.mock("../../queries/use-dashboard", () => ({
@@ -42,6 +43,7 @@ vi.mock("../../queries/use-dashboard", () => ({
   useNeedsYou: () => needsYou,
   useMarkNeedsYouHandled: () => markHandled,
 }));
+vi.mock("../../queries/use-connections", () => ({ useAuthorizeConnection: () => authorize }));
 let activeBusiness: { businessId: string; timezone: string; isLoading: boolean; provider: "quickbooks" | "xero" | "" };
 vi.mock("../../lib/hooks/use-active-business-id", () => ({
   useActiveBusinessId: () => activeBusiness,
@@ -93,6 +95,7 @@ beforeEach(() => {
   activeBusiness = { businessId: "biz-1", timezone: TZ, isLoading: false, provider: "quickbooks" };
   needsYou = ok({ items: [], total: 0, isNewAccount: false });
   markHandled = { mutateAsync: vi.fn().mockResolvedValue(undefined), isPending: false };
+  authorize = { mutateAsync: vi.fn().mockRejectedValue(new ApiError("no", 500)), isPending: false };
   buckets = ok(makeBuckets());
   comingUp = ok({ timezone: TZ, items: [] });
   summary = ok(makeSummary(625_000));
@@ -332,7 +335,7 @@ describe("useHomeViewModel", () => {
       expect(rows[2]).toMatchObject({ amountLabel: "$9,320.00", detail: "oldest 21 days late" });
       expect(rows[4]).toMatchObject({ amountLabel: "$4,200.00", detail: "INV-1042 · still unpaid" });
       expect(rows.map((r) => r.action)).toEqual([
-        { kind: "link", label: "Reconnect", to: "/onboarding" },
+        { kind: "reconnect", label: "Reconnect" },
         { kind: "open_reply", label: "Read" },
         { kind: "link", label: "Start follow-ups", to: "/get-paid" },
         { kind: "external", label: "Fix in QuickBooks", href: "https://qbo.intuit.com/app/customers" },
@@ -393,6 +396,28 @@ describe("useHomeViewModel", () => {
         connectedDetail: "17 open invoices imported",
       });
       expect(result.current.needsYou.isCaughtUp).toBe(false);
+      expect(result.current.needsYou.show).toBe(false);
+    });
+
+    it("still lists what needs a brand-new account below the checklist (it usually has overdue invoices)", () => {
+      needsYou = ok({ items: [all[2]], total: 1, isNewAccount: true });
+      const { result } = renderHook(() => useHomeViewModel());
+      expect(result.current.dayOne.show).toBe(true);
+      expect(result.current.needsYou.show).toBe(true);
+      expect(result.current.needsYou.rows.map((r) => r.tag)).toEqual(["OVERDUE"]);
+    });
+
+    it("always shows the list for an account past day one", () => {
+      expect(renderHook(() => useHomeViewModel()).result.current.needsYou.show).toBe(true);
+    });
+
+    it("reconnects by starting the provider's sign-in for this business", async () => {
+      needsYou = ok({ items: [all[0]], total: 1, isNewAccount: false });
+      const { result } = renderHook(() => useHomeViewModel());
+      await act(() => result.current.needsYou.onReconnect());
+      expect(authorize.mutateAsync).toHaveBeenCalledWith({ businessId: "biz-1", provider: "quickbooks" });
+      // The mock refuses: the owner is told, not left wondering.
+      expect(result.current.needsYou.actionError).toBe("Couldn't start reconnecting. Try again.");
     });
 
     describe("reading a reply", () => {
@@ -426,7 +451,7 @@ describe("useHomeViewModel", () => {
         expect(result.current.replySheet.isOpen).toBe(false);
       });
 
-      it("stays open and says so when a newer reply came in (409), and refreshes the list", async () => {
+      it("stays open and says so when a newer reply came in (409)", async () => {
         needsYou = ok({ items: [reply], total: 1, isNewAccount: false });
         markHandled.mutateAsync.mockRejectedValueOnce(new ApiError("changed", 409));
         const { result } = renderHook(() => useHomeViewModel());
@@ -435,7 +460,42 @@ describe("useHomeViewModel", () => {
 
         expect(result.current.replySheet.isOpen).toBe(true);
         expect(result.current.replySheet.note).toBe("Something new came in. Read it before marking it handled.");
-        expect(needsYou.refetch).toHaveBeenCalled();
+      });
+
+      it("moves to the newer reply when it came in on another email of the same invoice", async () => {
+        needsYou = ok({ items: [reply], total: 1, isNewAccount: false });
+        markHandled.mutateAsync.mockRejectedValueOnce(new ApiError("changed", 409));
+        const { result, rerender } = renderHook(() => useHomeViewModel());
+        act(() => result.current.needsYou.onOpenReply("msg-reply"));
+        await act(() => result.current.replySheet.onMarkHandled());
+
+        // The refreshed list now shows the invoice's newer reply, on another message.
+        const newer = { ...reply, id: "msg-newer", replyText: "Actually Monday", repliedAt: "2026-12-16T14:30:00.000Z" };
+        needsYou = ok({ items: [newer], total: 1, isNewAccount: false });
+        rerender();
+
+        expect(result.current.replySheet).toMatchObject({
+          isOpen: true,
+          text: "Actually Monday",
+          note: "Something new came in. Read it before marking it handled.",
+        });
+        await act(() => result.current.replySheet.onMarkHandled());
+        expect(markHandled.mutateAsync).toHaveBeenLastCalledWith({
+          businessId: "biz-1",
+          messageId: "msg-newer",
+          seenAt: newer.repliedAt,
+        });
+      });
+
+      it("encodes the address in the email link, and leaves 'Invoice' out without a number", () => {
+        needsYou = ok({
+          items: [{ ...reply, customerEmail: "ap#billing@acme.test", invoiceNumber: null }],
+          total: 1,
+          isNewAccount: false,
+        });
+        const { result } = renderHook(() => useHomeViewModel());
+        act(() => result.current.needsYou.onOpenReply("msg-reply"));
+        expect(result.current.replySheet.mailto).toBe("mailto:ap%23billing@acme.test");
       });
 
       it("shows an error and stays open when marking fails for another reason", async () => {
@@ -478,7 +538,6 @@ describe("useHomeViewModel", () => {
       const { result } = renderHook(() => useHomeViewModel());
       await act(() => result.current.needsYou.onHandle("msg-alert"));
       expect(result.current.needsYou.actionError).toBe("Something new came in, so the list was refreshed.");
-      expect(needsYou.refetch).toHaveBeenCalled();
     });
   });
 });

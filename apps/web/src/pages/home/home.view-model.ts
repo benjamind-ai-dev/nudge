@@ -13,6 +13,7 @@ import {
   useNeedsYou,
   useRecentWins,
 } from "../../queries/use-dashboard";
+import { useAuthorizeConnection } from "../../queries/use-connections";
 import type { ComingUpItem, NeedsYouItem, RecentWinItem } from "../../api/dashboard.api";
 import type { InvoiceBucketTotals } from "../../api/invoices.api";
 
@@ -51,6 +52,7 @@ export interface PaidRow {
 export type NeedsYouAction =
   | { kind: "open_reply"; label: string }
   | { kind: "handle"; label: string }
+  | { kind: "reconnect"; label: string }
   | { kind: "link"; label: string; to: string }
   | { kind: "external"; label: string; href: string }
   | null;
@@ -68,11 +70,10 @@ export interface NeedsYouRow {
 
 const CHANGED_NOTE = "Something new came in. Read it before marking it handled.";
 const CHANGED_ROW_NOTE = "Something new came in, so the list was refreshed.";
+const RECONNECT_FAILED_NOTE = "Couldn't start reconnecting. Try again.";
 const FAILED_NOTE = "Couldn't mark it handled. Try again.";
 /** Until RD-04 (one-click start), the overdue list is where follow-ups start. */
 const START_FOLLOW_UPS_PATH = "/get-paid";
-/** Onboarding's resume mode reconnects a business (LR-07). */
-const RECONNECT_PATH = "/onboarding";
 const REPLY_SNIPPET_CHARS = 80;
 
 interface SectionState {
@@ -158,7 +159,7 @@ function toNeedsYouRow(item: NeedsYouItem, provider: string): NeedsYouRow {
         title: `${providerName(item.provider)} is disconnected`,
         detail: "Nudge isn't sending follow-ups until you reconnect",
         amountLabel: null,
-        action: { kind: "link", label: "Reconnect", to: RECONNECT_PATH },
+        action: { kind: "reconnect", label: "Reconnect" },
       };
     case "reply":
       return {
@@ -218,6 +219,16 @@ function toNeedsYouRow(item: NeedsYouItem, provider: string): NeedsYouRow {
   }
 }
 
+/** "Reply by email" link; each side of the address encoded, so `#`, `?` or `&` can't break it. */
+function mailtoFor(email: string, invoiceNumber: string | null): string {
+  const at = email.lastIndexOf("@");
+  const address =
+    at > 0 ? `${encodeURIComponent(email.slice(0, at))}@${encodeURIComponent(email.slice(at + 1))}` : encodeURIComponent(email);
+  return invoiceNumber
+    ? `mailto:${address}?subject=${encodeURIComponent(`Re: Invoice ${invoiceNumber}`)}`
+    : `mailto:${address}`;
+}
+
 /** The time the row showed, sent back with "Mark handled" (the API refuses newer). */
 function seenAtOf(item: NeedsYouItem | undefined): string | null {
   if (item?.type === "reply") return item.repliedAt;
@@ -271,10 +282,13 @@ export function useHomeViewModel() {
   const comingUpQuery = useComingUp(businessId, COMING_UP_LIMIT);
   const summaryQuery = useDashboardSummary(businessId);
   const winsQuery = useRecentWins(businessId, WINS_LIMIT);
-  const needsYouQuery = useNeedsYou(businessId);
+  const needsYouQuery = useNeedsYou(businessId, { poll: true });
   const markHandled = useMarkNeedsYouHandled();
+  const authorize = useAuthorizeConnection();
 
-  const [openReplyId, setOpenReplyId] = useState<string | null>(null);
+  // The open reply, and its invoice: when a newer reply on that invoice replaces
+  // it in the list (another email of the same invoice), the sheet moves to it.
+  const [openReply, setOpenReply] = useState<{ id: string; invoiceId: string } | null>(null);
   const [replyNote, setReplyNote] = useState<string | null>(null);
   const [rowError, setRowError] = useState<string | null>(null);
 
@@ -317,34 +331,60 @@ export function useHomeViewModel() {
   const handle = useCallback(
     async (messageId: string): Promise<"done" | "changed" | "failed"> => {
       const seenAt = seenAtOf(items.find((item) => item.id === messageId));
-      if (!seenAt) return "changed";
+      if (!seenAt) {
+        // Gone from the list already: show what's there now.
+        void needsYouQuery.refetch();
+        return "changed";
+      }
       try {
         await markHandled.mutateAsync({ businessId, messageId, seenAt });
         return "done";
       } catch (error) {
-        if (error instanceof ApiError && error.status === 409) {
-          void needsYouQuery.refetch();
-          return "changed";
-        }
-        return "failed";
+        // A 409 refreshes the list by itself (the mutation's onSettled).
+        return error instanceof ApiError && error.status === 409 ? "changed" : "failed";
       }
     },
     [businessId, items, markHandled, needsYouQuery],
   );
 
-  const onOpenReply = useCallback((messageId: string) => {
-    setReplyNote(null);
-    setOpenReplyId(messageId);
-  }, []);
-  const onCloseReply = useCallback(() => setOpenReplyId(null), []);
+  const onOpenReply = useCallback(
+    (messageId: string) => {
+      const item = items.find((i) => i.id === messageId);
+      if (item?.type !== "reply") return;
+      setReplyNote(null);
+      setOpenReply({ id: item.id, invoiceId: item.invoiceId });
+    },
+    [items],
+  );
+  const onCloseReply = useCallback(() => setOpenReply(null), []);
+
+  // The reply the sheet shows: the one opened, or the newer one that replaced it on that invoice.
+  const shownReply = useMemo(() => {
+    if (!openReply) return undefined;
+    const replies = items.filter((i): i is Extract<NeedsYouItem, { type: "reply" }> => i.type === "reply");
+    return replies.find((r) => r.id === openReply.id) ?? replies.find((r) => r.invoiceId === openReply.invoiceId);
+  }, [items, openReply]);
 
   const onMarkReplyHandled = useCallback(async () => {
-    if (!openReplyId) return;
+    if (!shownReply) return;
     setReplyNote(null);
-    const result = await handle(openReplyId);
-    if (result === "done") setOpenReplyId(null);
+    const result = await handle(shownReply.id);
+    if (result === "done") setOpenReply(null);
     else setReplyNote(result === "changed" ? CHANGED_NOTE : FAILED_NOTE);
-  }, [handle, openReplyId]);
+  }, [handle, shownReply]);
+
+  const onReconnect = useCallback(async () => {
+    const row = items.find((i) => i.type === "disconnected");
+    const rowProvider = row?.type === "disconnected" ? row.provider : provider;
+    if (rowProvider !== "quickbooks" && rowProvider !== "xero") return;
+    setRowError(null);
+    try {
+      const { oauthUrl } = await authorize.mutateAsync({ businessId, provider: rowProvider });
+      window.location.href = oauthUrl;
+    } catch {
+      setRowError(RECONNECT_FAILED_NOTE);
+    }
+  }, [authorize, businessId, items, provider]);
 
   const onHandleRow = useCallback(
     async (messageId: string) => {
@@ -356,8 +396,8 @@ export function useHomeViewModel() {
   );
 
   const replySheet = useMemo(() => {
-    const reply = items.find((item) => item.id === openReplyId);
-    if (reply?.type !== "reply") return null;
+    const reply = shownReply;
+    if (!reply) return null;
     const invoice = reply.invoiceNumber ? ` · ${reply.invoiceNumber}` : "";
     const when = describePastTime(new Date(reply.repliedAt), now, timeZone);
     return {
@@ -365,11 +405,9 @@ export function useHomeViewModel() {
       meta: reply.customerEmail ? `To your email to ${reply.customerEmail} · ${when}` : when,
       text: reply.replyText,
       stoppedNote: `Nudge stopped the follow-up for ${reply.customerName} when they replied.`,
-      mailto: reply.customerEmail
-        ? `mailto:${reply.customerEmail}?subject=${encodeURIComponent(`Re: Invoice ${reply.invoiceNumber ?? ""}`.trim())}`
-        : null,
+      mailto: reply.customerEmail ? mailtoFor(reply.customerEmail, reply.invoiceNumber) : null,
     };
-  }, [items, openReplyId, now, timeZone]);
+  }, [shownReply, now, timeZone]);
 
   const section = (q: { isLoading: boolean; isError: boolean; refetch: () => unknown }): SectionState => ({
     isLoading: waitingForBusiness || q.isLoading,
@@ -387,6 +425,8 @@ export function useHomeViewModel() {
   return {
     greeting,
     needsYou: {
+      /** A new account sees the checklist; the list too when something already needs them. */
+      show: !isNewAccount || total > 0,
       rows: needsYouRows,
       count: total,
       moreCount: Math.max(0, total - needsYouRows.length),
@@ -402,6 +442,8 @@ export function useHomeViewModel() {
       actionError: rowError,
       onOpenReply,
       onHandle: onHandleRow,
+      onReconnect,
+      isReconnecting: authorize.isPending,
     },
     replySheet: {
       isOpen: replySheet !== null,

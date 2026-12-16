@@ -14,13 +14,14 @@ export function HomePage() {
       <h1 className="mb-6 text-[26px] font-medium">{vm.greeting}</h1>
       <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[1.7fr_1fr] lg:gap-8">
         <div className="flex min-w-0 flex-col gap-6">
-          {vm.dayOne.show ? (
+          {vm.dayOne.show && (
             <DayOneChecklist
               doneCount={vm.dayOne.doneCount}
               connectedTitle={vm.dayOne.connectedTitle}
               connectedDetail={vm.dayOne.connectedDetail}
             />
-          ) : (
+          )}
+          {vm.needsYou.show && (
             <NeedsYouList
               rows={vm.needsYou.rows}
               count={vm.needsYou.count}
@@ -34,6 +35,8 @@ export function HomePage() {
               actionError={vm.needsYou.actionError}
               onOpenReply={vm.needsYou.onOpenReply}
               onHandle={vm.needsYou.onHandle}
+              onReconnect={vm.needsYou.onReconnect}
+              isReconnecting={vm.needsYou.isReconnecting}
             />
           )}
           <ComingUpList

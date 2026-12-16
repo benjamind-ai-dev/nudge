@@ -19,6 +19,8 @@ interface NeedsYouListProps {
   actionError: string | null;
   onOpenReply: (id: string) => void;
   onHandle: (id: string) => void;
+  onReconnect: () => void;
+  isReconnecting: boolean;
 }
 
 function RowAction({
@@ -27,12 +29,16 @@ function RowAction({
   isSaving,
   onOpenReply,
   onHandle,
+  onReconnect,
+  isReconnecting,
 }: {
   id: string;
   action: NeedsYouAction;
   isSaving: boolean;
   onOpenReply: (id: string) => void;
   onHandle: (id: string) => void;
+  onReconnect: () => void;
+  isReconnecting: boolean;
 }) {
   if (!action) return null;
   switch (action.kind) {
@@ -45,6 +51,12 @@ function RowAction({
     case "handle":
       return (
         <Button size="sm" disabled={isSaving} onClick={() => onHandle(id)}>
+          {action.label}
+        </Button>
+      );
+    case "reconnect":
+      return (
+        <Button size="sm" disabled={isReconnecting} onClick={onReconnect}>
           {action.label}
         </Button>
       );
@@ -78,6 +90,8 @@ export function NeedsYouList({
   actionError,
   onOpenReply,
   onHandle,
+  onReconnect,
+  isReconnecting,
 }: NeedsYouListProps) {
   return (
     <section>
@@ -129,6 +143,8 @@ export function NeedsYouList({
                   isSaving={isSaving}
                   onOpenReply={onOpenReply}
                   onHandle={onHandle}
+                  onReconnect={onReconnect}
+                  isReconnecting={isReconnecting}
                 />
               </li>
             ))}
