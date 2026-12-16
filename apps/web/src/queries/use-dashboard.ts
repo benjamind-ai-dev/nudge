@@ -2,7 +2,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   getComingUp,
   getDashboardSummary,
+  getNeedsYou,
   listNeedsAttention,
+  markNeedsYouHandled,
   listRecentWins,
 } from "../api/dashboard.api";
 import { triggerManualSync } from "../api/businesses.api";
@@ -15,7 +17,12 @@ export const dashboardKeys = {
     ["dashboard", "recent-wins", businessId, limit] as const,
   comingUp: (businessId: string, limit: number) =>
     ["dashboard", "coming-up", businessId, limit] as const,
+  needsYou: (businessId: string, limit: number) =>
+    ["dashboard", "needs-you", businessId, limit] as const,
 };
+
+/** Home and the sidebar count read the same list: one limit, one cache entry. */
+export const NEEDS_YOU_LIMIT = 20;
 
 export function useDashboardSummary(businessId: string) {
   return useQuery({
@@ -53,6 +60,26 @@ export function useComingUp(businessId: string, limit = 10) {
     staleTime: 0,
     // Keep the list true while Home sits open: sent emails drop off, next steps appear.
     refetchInterval: 60_000,
+  });
+}
+
+export function useNeedsYou(businessId: string, limit = NEEDS_YOU_LIMIT) {
+  return useQuery({
+    queryKey: dashboardKeys.needsYou(businessId, limit),
+    queryFn: ({ signal }) => getNeedsYou({ businessId, limit }, { signal }).then((r) => r.data),
+    enabled: Boolean(businessId),
+    // Replies and alerts arrive any time: fresh on open, and kept fresh while Home is open.
+    staleTime: 0,
+    refetchInterval: 60_000,
+  });
+}
+
+export function useMarkNeedsYouHandled() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: markNeedsYouHandled,
+    // Refresh on success and on 409 (something newer came in): either way the list changed.
+    onSettled: () => qc.invalidateQueries({ queryKey: ["dashboard", "needs-you"] }),
   });
 }
 

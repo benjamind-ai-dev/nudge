@@ -110,3 +110,78 @@ export function getComingUp(
 ): Promise<{ data: ComingUp }> {
   return apiClient("/v1/dashboard/coming-up", { ...opts, params });
 }
+
+/** One row of Home's "Needs you" (RD-03). Order and kinds come from the API. */
+export type NeedsYouItem =
+  | { type: "disconnected"; id: string; provider: string }
+  | {
+      type: "reply";
+      /** The message the reply is on: pass it to "Mark handled". */
+      id: string;
+      invoiceId: string;
+      invoiceNumber: string | null;
+      customerName: string;
+      /** The address Nudge emailed (the reply may come from a colleague). */
+      customerEmail: string | null;
+      replyText: string;
+      repliedAt: string; // ISO 8601 UTC
+    }
+  | { type: "overdue"; id: string; count: number; totalCents: number; oldestDaysOverdue: number }
+  | {
+      type: "email_problem";
+      id: string;
+      customerId: string;
+      customerName: string;
+      email: string;
+      problem: "bounced" | "complained";
+      at: string; // ISO 8601 UTC
+    }
+  | {
+      type: "call";
+      /** The owner alert: pass it to "Mark handled". */
+      id: string;
+      invoiceId: string;
+      invoiceNumber: string | null;
+      customerName: string;
+      balanceDueCents: number;
+      alertedAt: string; // ISO 8601 UTC
+    }
+  | {
+      type: "disputed";
+      id: string;
+      invoiceId: string;
+      invoiceNumber: string | null;
+      customerName: string;
+      balanceDueCents: number;
+    };
+
+export interface NeedsYou {
+  items: NeedsYouItem[];
+  /** Every row that needs the owner, even past `limit`: the count shown in the sidebar. */
+  total: number;
+  /** No follow-up was ever started: Home shows the day-one checklist. */
+  isNewAccount: boolean;
+}
+
+export function getNeedsYou(
+  params: { businessId: string; limit?: number },
+  opts: RequestOptions = {},
+): Promise<{ data: NeedsYou }> {
+  return apiClient("/v1/dashboard/needs-you", { ...opts, params });
+}
+
+/**
+ * "Mark handled" on a REPLY or CALL row. `seenAt` is the row's `repliedAt` /
+ * `alertedAt` as shown: the API answers 409 when something newer came in.
+ */
+export function markNeedsYouHandled(params: {
+  businessId: string;
+  messageId: string;
+  seenAt: string;
+}): Promise<{ data: { handled: true } }> {
+  return apiClient(`/v1/dashboard/needs-you/${encodeURIComponent(params.messageId)}/handled`, {
+    method: "POST",
+    params: { businessId: params.businessId },
+    body: { seenAt: params.seenAt },
+  });
+}

@@ -8,11 +8,13 @@ vi.mock("@clerk/clerk-react", () => ({ useUser: vi.fn(), useClerk: vi.fn() }));
 vi.mock("../queries/use-businesses", () => ({ useBusinesses: vi.fn() }));
 vi.mock("../lib/hooks/use-active-business-id", () => ({ useActiveBusinessId: vi.fn() }));
 vi.mock("../lib/hooks/use-now", () => ({ useNow: vi.fn() }));
+vi.mock("../queries/use-dashboard", () => ({ useNeedsYou: vi.fn() }));
 
 import { useClerk, useUser } from "@clerk/clerk-react";
 import { useBusinesses } from "../queries/use-businesses";
 import { useActiveBusinessId } from "../lib/hooks/use-active-business-id";
 import { useNow } from "../lib/hooks/use-now";
+import { useNeedsYou } from "../queries/use-dashboard";
 import {
   buildNavItems,
   describeSync,
@@ -168,12 +170,39 @@ describe("useAppLayoutViewModel", () => {
       businessId: "biz-1",
       senderName: "Northwind",
       timezone: "America/New_York",
+      provider: "quickbooks",
       isLoading: false,
       hasMultiple: false,
     });
     vi.mocked(useBusinesses).mockReturnValue({
       data: [makeBusiness()],
     } as unknown as ReturnType<typeof useBusinesses>);
+    vi.mocked(useNeedsYou).mockReturnValue({
+      data: { items: [], total: 0, isNewAccount: false },
+    } as unknown as ReturnType<typeof useNeedsYou>);
+  });
+
+  it("shows how many things need the owner next to Home, from the same list Home shows", () => {
+    vi.mocked(useNeedsYou).mockReturnValue({
+      data: { items: [], total: 5, isNewAccount: false },
+    } as unknown as ReturnType<typeof useNeedsYou>);
+    const { result } = renderHook(() => useAppLayoutViewModel(), { wrapper: wrapperAt("/get-paid") });
+    expect(useNeedsYou).toHaveBeenCalledWith("biz-1");
+    expect(result.current.navItems.map((i) => [i.label, i.count])).toEqual([
+      ["Home", 5],
+      ["Invoices", null],
+      ["Follow-ups", null],
+      ["Settings", null],
+    ]);
+  });
+
+  it("shows no count when nothing needs the owner or the list hasn't loaded", () => {
+    const { result } = renderHook(() => useAppLayoutViewModel(), { wrapper: wrapperAt("/") });
+    expect(result.current.navItems[0].count).toBeNull();
+
+    vi.mocked(useNeedsYou).mockReturnValue({ data: undefined } as unknown as ReturnType<typeof useNeedsYou>);
+    const loading = renderHook(() => useAppLayoutViewModel(), { wrapper: wrapperAt("/") });
+    expect(loading.result.current.navItems[0].count).toBeNull();
   });
 
   it("shows the active business and the signed-in email on the user card", () => {
@@ -206,6 +235,7 @@ describe("useAppLayoutViewModel", () => {
       businessId: "",
       senderName: "",
       timezone: "",
+      provider: "",
       isLoading: true,
       hasMultiple: false,
     });
@@ -233,12 +263,16 @@ describe("useAppLayoutViewModel — sign out (RD-18)", () => {
       businessId: "biz-1",
       senderName: "Northwind",
       timezone: "America/New_York",
+      provider: "quickbooks",
       isLoading: false,
       hasMultiple: false,
     });
     vi.mocked(useBusinesses).mockReturnValue({
       data: [makeBusiness()],
     } as unknown as ReturnType<typeof useBusinesses>);
+    vi.mocked(useNeedsYou).mockReturnValue({
+      data: { items: [], total: 0, isNewAccount: false },
+    } as unknown as ReturnType<typeof useNeedsYou>);
   });
 
   it("asks Clerk to sign out and land on /sign-in (UserQueryProvider gives each user their own cache)", async () => {

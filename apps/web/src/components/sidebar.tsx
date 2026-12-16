@@ -52,7 +52,7 @@ export function Sidebar({
       <Logo to="/dashboard" className="hidden px-3 pb-7 shell:block" />
 
       <nav aria-label="Main" className="contents">
-        {navItems.map(({ to, label, icon, isActive }) => {
+        {navItems.map(({ to, label, icon, isActive, count }) => {
           const Icon = ICONS[icon];
           return (
             <Link
@@ -67,6 +67,14 @@ export function Sidebar({
             >
               <Icon className="size-[21px] flex-none shell:size-[18px]" strokeWidth={1.6} />
               <span>{label}</span>
+              {count !== null && (
+                <span
+                  aria-label={`${count} need${count === 1 ? "s" : ""} you`}
+                  className="hidden rounded-full bg-sidebar-active px-1.5 font-mono text-[11.5px] text-sidebar-active-foreground shell:ml-auto shell:inline"
+                >
+                  {count}
+                </span>
+              )}
             </Link>
           );
         })}

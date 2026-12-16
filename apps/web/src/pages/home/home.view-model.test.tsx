@@ -1,7 +1,15 @@
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { describeSendTime, useHomeViewModel } from "./home.view-model";
-import type { ComingUp, ComingUpItem, DashboardSummary, RecentWinItem } from "../../api/dashboard.api";
+import type {
+  ComingUp,
+  ComingUpItem,
+  DashboardSummary,
+  NeedsYou,
+  NeedsYouItem,
+  RecentWinItem,
+} from "../../api/dashboard.api";
+import { ApiError } from "../../api/client";
 import type { InvoiceBucketTotals } from "../../api/invoices.api";
 
 // Wed 16 Dec 2026, 10:00 in New York (15:00 UTC).
@@ -23,14 +31,18 @@ let buckets: QueryState<InvoiceBucketTotals>;
 let comingUp: QueryState<ComingUp>;
 let summary: QueryState<DashboardSummary>;
 let wins: QueryState<RecentWinItem[]>;
+let needsYou: QueryState<NeedsYou>;
+let markHandled: { mutateAsync: ReturnType<typeof vi.fn>; isPending: boolean };
 
 vi.mock("../../queries/use-invoices", () => ({ useInvoiceBuckets: () => buckets }));
 vi.mock("../../queries/use-dashboard", () => ({
   useComingUp: () => comingUp,
   useDashboardSummary: () => summary,
   useRecentWins: () => wins,
+  useNeedsYou: () => needsYou,
+  useMarkNeedsYouHandled: () => markHandled,
 }));
-let activeBusiness: { businessId: string; timezone: string; isLoading: boolean };
+let activeBusiness: { businessId: string; timezone: string; isLoading: boolean; provider: "quickbooks" | "xero" | "" };
 vi.mock("../../lib/hooks/use-active-business-id", () => ({
   useActiveBusinessId: () => activeBusiness,
 }));
@@ -78,7 +90,9 @@ function makeWin(id: string, customerName: string, amountCents: number, paidAt: 
 
 beforeEach(() => {
   firstName = "Sandra";
-  activeBusiness = { businessId: "biz-1", timezone: TZ, isLoading: false };
+  activeBusiness = { businessId: "biz-1", timezone: TZ, isLoading: false, provider: "quickbooks" };
+  needsYou = ok({ items: [], total: 0, isNewAccount: false });
+  markHandled = { mutateAsync: vi.fn().mockResolvedValue(undefined), isPending: false };
   buckets = ok(makeBuckets());
   comingUp = ok({ timezone: TZ, items: [] });
   summary = ok(makeSummary(625_000));
@@ -93,13 +107,16 @@ describe("useHomeViewModel", () => {
 
   it("shows every section loading, not empty, until the business is known", () => {
     // Queries are disabled without a business id: they report no data and not loading.
-    activeBusiness = { businessId: "", timezone: "", isLoading: true };
+    activeBusiness = { businessId: "", timezone: "", isLoading: true, provider: "" };
     const idle = <T,>(): QueryState<T> => ({ data: undefined, isLoading: false, isError: false, refetch: vi.fn() });
     buckets = idle();
     comingUp = idle();
     summary = idle();
     wins = idle();
+    needsYou = idle();
     const { result } = renderHook(() => useHomeViewModel());
+    expect(result.current.needsYou.isLoading).toBe(true);
+    expect(result.current.needsYou.isCaughtUp).toBe(false);
     expect(result.current.owed.isLoading).toBe(true);
     expect(result.current.comingUp.isLoading).toBe(true);
     expect(result.current.paid.isLoading).toBe(true);
@@ -257,6 +274,211 @@ describe("useHomeViewModel", () => {
       const { result } = renderHook(() => useHomeViewModel());
       expect(result.current.paid.rows).toEqual([]);
       expect(result.current.paid.totalLabel).toBe("$0.00");
+    });
+  });
+
+  describe("Needs you", () => {
+    const reply: NeedsYouItem = {
+      type: "reply",
+      id: "msg-reply",
+      invoiceId: "inv-1029",
+      invoiceNumber: "INV-1029",
+      customerName: "Acme Co",
+      customerEmail: "ap@acme.test",
+      replyText: "Hi, thanks for the reminder.\nWe'll pay on Friday.\nSarah",
+      repliedAt: "2026-12-16T13:42:00.000Z",
+    };
+    const call: NeedsYouItem = {
+      type: "call",
+      id: "msg-alert",
+      invoiceId: "inv-1042",
+      invoiceNumber: "INV-1042",
+      customerName: "Kite Studio",
+      balanceDueCents: 420_000,
+      alertedAt: "2026-12-15T14:00:00.000Z",
+    };
+    const all: NeedsYouItem[] = [
+      { type: "disconnected", id: "disconnected:c1", provider: "quickbooks" },
+      reply,
+      { type: "overdue", id: "overdue", count: 3, totalCents: 932_000, oldestDaysOverdue: 21 },
+      {
+        type: "email_problem",
+        id: "email_problem:cust-bolt",
+        customerId: "cust-bolt",
+        customerName: "Bolt Inc",
+        email: "ap@bolt.io",
+        problem: "bounced",
+        at: "2026-12-15T10:00:00.000Z",
+      },
+      call,
+      { type: "disputed", id: "disputed:inv-1051", invoiceId: "inv-1051", invoiceNumber: "INV-1051", customerName: "Harbor Foods", balanceDueCents: 150_000 },
+    ];
+
+    it("lists each kind in the API's order, with what to do about it", () => {
+      needsYou = ok({ items: all, total: 6, isNewAccount: false });
+      const { result } = renderHook(() => useHomeViewModel());
+      const rows = result.current.needsYou.rows;
+
+      expect(result.current.needsYou.count).toBe(6);
+      expect(rows.map((r) => [r.tag, r.title])).toEqual([
+        ["DISCONNECTED", "QuickBooks is disconnected"],
+        ["REPLY", "Acme Co replied"],
+        ["OVERDUE", "3 invoices aren't being followed up"],
+        ["BOUNCED", "Email to Bolt Inc bounced"],
+        ["CALL", "Time to call Kite Studio"],
+        ["DISPUTED", "Harbor Foods disputed INV-1051"],
+      ]);
+      expect(rows[1].detail).toBe("\u201cHi, thanks for the reminder.\u201d");
+      expect(rows[2]).toMatchObject({ amountLabel: "$9,320.00", detail: "oldest 21 days late" });
+      expect(rows[4]).toMatchObject({ amountLabel: "$4,200.00", detail: "INV-1042 · still unpaid" });
+      expect(rows.map((r) => r.action)).toEqual([
+        { kind: "link", label: "Reconnect", to: "/onboarding" },
+        { kind: "open_reply", label: "Read" },
+        { kind: "link", label: "Start follow-ups", to: "/get-paid" },
+        { kind: "external", label: "Fix in QuickBooks", href: "https://qbo.intuit.com/app/customers" },
+        { kind: "handle", label: "Mark called" },
+        null,
+      ]);
+    });
+
+    it("says when a customer marked the email as spam, and links to Xero for a Xero business", () => {
+      activeBusiness.provider = "xero";
+      needsYou = ok({
+        items: [{ type: "email_problem", id: "email_problem:c", customerId: "c", customerName: "Bolt Inc", email: "ap@bolt.io", problem: "complained", at: "2026-12-15T10:00:00.000Z" }],
+        total: 1,
+        isNewAccount: false,
+      });
+      const { result } = renderHook(() => useHomeViewModel());
+      expect(result.current.needsYou.rows[0]).toMatchObject({
+        tag: "MARKED SPAM",
+        title: "Bolt Inc marked your email as spam",
+        action: { kind: "external", label: "Fix in Xero", href: "https://go.xero.com/Contacts/" },
+      });
+    });
+
+    it("says how many more need you when the list is longer than shown", () => {
+      needsYou = ok({ items: [reply], total: 26, isNewAccount: false });
+      const { result } = renderHook(() => useHomeViewModel());
+      expect(result.current.needsYou.count).toBe(26);
+      expect(result.current.needsYou.moreCount).toBe(25);
+    });
+
+    it("is all caught up when nothing needs the owner, and says what Nudge is doing", () => {
+      const { result } = renderHook(() => useHomeViewModel());
+      expect(result.current.needsYou.isCaughtUp).toBe(true);
+      expect(result.current.needsYou.caughtUpText).toBe("Nudge is following up on 8 invoices. Nothing needs you right now.");
+
+      buckets = ok(makeBuckets({ followingUp: { totalCents: 0, count: 0 } }));
+      const quiet = renderHook(() => useHomeViewModel());
+      expect(quiet.result.current.needsYou.caughtUpText).toBe("Nothing needs you right now.");
+    });
+
+    it("is not 'caught up' while loading or after an error", () => {
+      needsYou = { data: undefined, isLoading: true, isError: false, refetch: vi.fn() };
+      expect(renderHook(() => useHomeViewModel()).result.current.needsYou.isCaughtUp).toBe(false);
+      needsYou = { data: undefined, isLoading: false, isError: true, refetch: vi.fn() };
+      const { result } = renderHook(() => useHomeViewModel());
+      expect(result.current.needsYou.isCaughtUp).toBe(false);
+      expect(result.current.needsYou.isError).toBe(true);
+    });
+
+    it("shows the day-one checklist instead, for an account that never started a follow-up", () => {
+      needsYou = ok({ items: [], total: 0, isNewAccount: true });
+      const { result } = renderHook(() => useHomeViewModel());
+      expect(result.current.greeting).toBe("Welcome to Nudge");
+      expect(result.current.dayOne).toEqual({
+        show: true,
+        doneCount: 1,
+        connectedTitle: "Connect QuickBooks",
+        connectedDetail: "17 open invoices imported",
+      });
+      expect(result.current.needsYou.isCaughtUp).toBe(false);
+    });
+
+    describe("reading a reply", () => {
+      it("opens the reply with who it went to, when, the full text and an email link", () => {
+        needsYou = ok({ items: [reply], total: 1, isNewAccount: false });
+        const { result } = renderHook(() => useHomeViewModel());
+        act(() => result.current.needsYou.onOpenReply("msg-reply"));
+
+        expect(result.current.replySheet).toMatchObject({
+          isOpen: true,
+          title: "Reply · Acme Co · INV-1029",
+          meta: "To your email to ap@acme.test · Today 8:42",
+          text: reply.replyText,
+          stoppedNote: "Nudge stopped the follow-up for Acme Co when they replied.",
+          mailto: "mailto:ap@acme.test?subject=Re%3A%20Invoice%20INV-1029",
+          note: null,
+        });
+      });
+
+      it("marks it handled with the reply time it showed, then closes", async () => {
+        needsYou = ok({ items: [reply], total: 1, isNewAccount: false });
+        const { result } = renderHook(() => useHomeViewModel());
+        act(() => result.current.needsYou.onOpenReply("msg-reply"));
+        await act(() => result.current.replySheet.onMarkHandled());
+
+        expect(markHandled.mutateAsync).toHaveBeenCalledWith({
+          businessId: "biz-1",
+          messageId: "msg-reply",
+          seenAt: reply.repliedAt,
+        });
+        expect(result.current.replySheet.isOpen).toBe(false);
+      });
+
+      it("stays open and says so when a newer reply came in (409), and refreshes the list", async () => {
+        needsYou = ok({ items: [reply], total: 1, isNewAccount: false });
+        markHandled.mutateAsync.mockRejectedValueOnce(new ApiError("changed", 409));
+        const { result } = renderHook(() => useHomeViewModel());
+        act(() => result.current.needsYou.onOpenReply("msg-reply"));
+        await act(() => result.current.replySheet.onMarkHandled());
+
+        expect(result.current.replySheet.isOpen).toBe(true);
+        expect(result.current.replySheet.note).toBe("Something new came in. Read it before marking it handled.");
+        expect(needsYou.refetch).toHaveBeenCalled();
+      });
+
+      it("shows an error and stays open when marking fails for another reason", async () => {
+        needsYou = ok({ items: [reply], total: 1, isNewAccount: false });
+        markHandled.mutateAsync.mockRejectedValueOnce(new ApiError("boom", 500));
+        const { result } = renderHook(() => useHomeViewModel());
+        act(() => result.current.needsYou.onOpenReply("msg-reply"));
+        await act(() => result.current.replySheet.onMarkHandled());
+
+        expect(result.current.replySheet.isOpen).toBe(true);
+        expect(result.current.replySheet.note).toBe("Couldn't mark it handled. Try again.");
+      });
+
+      it("closes without saving", () => {
+        needsYou = ok({ items: [reply], total: 1, isNewAccount: false });
+        const { result } = renderHook(() => useHomeViewModel());
+        act(() => result.current.needsYou.onOpenReply("msg-reply"));
+        act(() => result.current.replySheet.onClose());
+        expect(result.current.replySheet.isOpen).toBe(false);
+        expect(markHandled.mutateAsync).not.toHaveBeenCalled();
+      });
+    });
+
+    it("marks a call handled from its row, with the alert time it showed", async () => {
+      needsYou = ok({ items: [call], total: 1, isNewAccount: false });
+      const { result } = renderHook(() => useHomeViewModel());
+      await act(() => result.current.needsYou.onHandle("msg-alert"));
+
+      expect(markHandled.mutateAsync).toHaveBeenCalledWith({
+        businessId: "biz-1",
+        messageId: "msg-alert",
+        seenAt: call.alertedAt,
+      });
+      expect(result.current.needsYou.actionError).toBeNull();
+    });
+
+    it("says so when a newer alert came in on that invoice (409)", async () => {
+      needsYou = ok({ items: [call], total: 1, isNewAccount: false });
+      markHandled.mutateAsync.mockRejectedValueOnce(new ApiError("changed", 409));
+      const { result } = renderHook(() => useHomeViewModel());
+      await act(() => result.current.needsYou.onHandle("msg-alert"));
+      expect(result.current.needsYou.actionError).toBe("Something new came in, so the list was refreshed.");
+      expect(needsYou.refetch).toHaveBeenCalled();
     });
   });
 });
