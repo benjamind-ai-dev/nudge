@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { INVOICE_BUCKETS } from "../../../common/invoices/invoice-buckets";
+import { INVOICE_BUCKETS } from "@nudge/shared";
 
 const invoiceStatusEnum = z.enum([
   "open",

@@ -1,5 +1,5 @@
 import type { Prisma } from "@nudge/database";
-import { SEQUENCE_RUN_STATUSES } from "@nudge/shared";
+import { SEQUENCE_RUN_STATUSES, type InvoiceBucket } from "@nudge/shared";
 
 /**
  * The one definition of the invoice buckets (RD-12, redesign spec §6b), used by
@@ -16,11 +16,10 @@ import { SEQUENCE_RUN_STATUSES } from "@nudge/shared";
  * - `paid`: paid in the last 90 days.
  *
  * "Today" is the UTC calendar day, the same day boundary the worker uses
- * (`CURRENT_DATE`) when it marks invoices overdue.
+ * (`CURRENT_DATE`, with the database on UTC) when it marks invoices overdue.
+ *
+ * Disputed invoices are in no bucket, as they were never in Outstanding.
  */
-export const INVOICE_BUCKETS = ["not_due", "following_up", "not_followed_up", "paid"] as const;
-export type InvoiceBucket = (typeof INVOICE_BUCKETS)[number];
-
 export const UNPAID_STATUSES = ["open", "overdue", "partial"] as const;
 export const PAID_WINDOW_DAYS = 90;
 

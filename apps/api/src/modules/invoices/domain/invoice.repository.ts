@@ -5,7 +5,7 @@ import type {
   InvoiceSortOrder,
   InvoiceStatus,
 } from "./invoice.entity";
-import type { InvoiceBucket } from "../../../common/invoices/invoice-buckets";
+import type { InvoiceBucket, InvoiceBucketTotals } from "@nudge/shared";
 
 export const INVOICE_REPOSITORY = Symbol("InvoiceRepository");
 
@@ -22,6 +22,8 @@ export interface InvoiceListFilter {
   dueAfter?: Date;
   /** One of the shared buckets (RD-12): the Invoices tabs. */
   followUpState?: InvoiceBucket;
+  /** The moment "today" is taken from for `followUpState`. Defaults to now. */
+  asOf?: Date;
   sortBy: InvoiceSortField;
   sortOrder: InvoiceSortOrder;
 }
@@ -44,22 +46,6 @@ export interface InvoicePaymentLinkContext {
   customer: {
     companyName: string;
   };
-}
-
-export interface BucketTotal {
-  totalCents: number;
-  count: number;
-}
-
-/** Sums and counts per bucket. Unpaid buckets sum `balanceDueCents`, paid sums `amountCents`. */
-export interface InvoiceBucketTotals {
-  notDue: BucketTotal;
-  followingUp: BucketTotal;
-  notFollowedUp: BucketTotal & {
-    /** Days past due of the oldest one, or null when there are none. */
-    oldestDaysOverdue: number | null;
-  };
-  paid: BucketTotal;
 }
 
 export interface InvoiceRepository {

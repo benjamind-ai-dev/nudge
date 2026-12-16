@@ -1,11 +1,11 @@
 import { Test } from "@nestjs/testing";
 import { PrismaClient } from "@nudge/database";
 import { randomUUID } from "crypto";
-import { STOPPED_REASONS } from "@nudge/shared";
+import { STOPPED_REASONS, type InvoiceBucket } from "@nudge/shared";
 import { PRISMA_CLIENT } from "../../../common/database/database.module";
 import { PrismaInvoiceRepository } from "./prisma-invoice.repository";
 import { PrismaDashboardSummaryRepository } from "../../dashboard/infrastructure/prisma-dashboard-summary.repository";
-import type { InvoiceBucket } from "../../../common/invoices/invoice-buckets";
+import { startOfUtcDay } from "../../../common/invoices/invoice-buckets";
 
 // RD-12: one definition of the invoice buckets, shared by Home and Invoices.
 // Every amount below is hand-computed; the three unpaid buckets must add up
@@ -13,13 +13,12 @@ import type { InvoiceBucket } from "../../../common/invoices/invoice-buckets";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-function utcToday(): Date {
-  const now = new Date();
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-}
+// One fixed clock for seeding and querying, so a run across midnight UTC
+// can't move an invoice between buckets.
+const NOW = new Date();
 
 function dueIn(days: number): Date {
-  return new Date(utcToday().getTime() + days * DAY_MS);
+  return new Date(startOfUtcDay(NOW).getTime() + days * DAY_MS);
 }
 
 type RunSpec =
@@ -91,7 +90,7 @@ async function seedBusiness(prisma: PrismaClient, invoices: InvoiceSpec[]): Prom
         paidAt:
           spec.paidDaysAgo === undefined
             ? null
-            : new Date(Date.now() - spec.paidDaysAgo * DAY_MS),
+            : new Date(NOW.getTime() - spec.paidDaysAgo * DAY_MS),
       },
     });
     ids[spec.key] = invoice.id;
@@ -102,7 +101,7 @@ async function seedBusiness(prisma: PrismaClient, invoices: InvoiceSpec[]): Prom
           sequenceId: sequence.id,
           status: spec.run.status,
           stoppedReason: spec.run.status === "stopped" ? spec.run.reason : null,
-          startedAt: new Date(Date.now() - 30 * DAY_MS),
+          startedAt: new Date(NOW.getTime() - 30 * DAY_MS),
         },
       });
     }
@@ -188,7 +187,7 @@ describe("Invoice buckets (integration)", () => {
   });
 
   it("puts each unpaid invoice in exactly one bucket with hand-computed totals", async () => {
-    const totals = await invoices.getBucketTotals(main.businessId, new Date());
+    const totals = await invoices.getBucketTotals(main.businessId, NOW);
 
     expect(totals.notDue).toEqual({ totalCents: 33_333, count: 3 });
     expect(totals.followingUp).toEqual({ totalCents: 94_444, count: 3 });
@@ -197,7 +196,7 @@ describe("Invoice buckets (integration)", () => {
   });
 
   it("the three unpaid buckets add up exactly to Outstanding", async () => {
-    const totals = await invoices.getBucketTotals(main.businessId, new Date());
+    const totals = await invoices.getBucketTotals(main.businessId, NOW);
     const outstanding = await dashboard.getOutstanding(main.businessId);
 
     expect(outstanding).toEqual({ totalCents: 343_332, count: 10 });
@@ -209,6 +208,14 @@ describe("Invoice buckets (integration)", () => {
     );
   });
 
+  it("the aging breakdown covers the same invoices as Outstanding", async () => {
+    const aging = await dashboard.getAgingBuckets(main.businessId);
+    const parts = Object.values(aging);
+
+    expect(parts.reduce((sum, b) => sum + b.totalCents, 0)).toBe(343_332);
+    expect(parts.reduce((sum, b) => sum + b.count, 0)).toBe(10);
+  });
+
   it.each(Object.keys(EXPECTED_KEYS) as InvoiceBucket[])(
     "the list filtered by %s shows exactly that bucket's invoices",
     async (bucket) => {
@@ -216,6 +223,7 @@ describe("Invoice buckets (integration)", () => {
         businessId: main.businessId,
         limit: 100,
         followUpState: bucket,
+        asOf: NOW,
         sortBy: "due_date",
         sortOrder: "asc",
       });
@@ -227,7 +235,7 @@ describe("Invoice buckets (integration)", () => {
   );
 
   it("never counts another business's invoices", async () => {
-    const totals = await invoices.getBucketTotals(other.businessId, new Date());
+    const totals = await invoices.getBucketTotals(other.businessId, NOW);
     expect(totals.notFollowedUp).toEqual({ totalCents: 99_999, count: 1, oldestDaysOverdue: 60 });
     expect(totals.notDue).toEqual({ totalCents: 0, count: 0 });
     expect(totals.followingUp).toEqual({ totalCents: 0, count: 0 });
@@ -239,7 +247,7 @@ describe("Invoice buckets (integration)", () => {
       { key: "Z", status: "open", amountCents: 1_000, balanceDueCents: 1_000, dueInDays: 3 },
     ]);
     try {
-      const totals = await invoices.getBucketTotals(empty.businessId, new Date());
+      const totals = await invoices.getBucketTotals(empty.businessId, NOW);
       expect(totals.notFollowedUp).toEqual({ totalCents: 0, count: 0, oldestDaysOverdue: null });
     } finally {
       await cleanUp(prisma, empty.accountId);
@@ -251,7 +259,7 @@ describe("Invoice buckets (integration)", () => {
       { key: "Q", status: "overdue", amountCents: 2_500, balanceDueCents: 2_500, dueInDays: -7, run: { status: "stopped", reason: STOPPED_REASONS.EMAIL_BOUNCED } },
     ]);
     try {
-      const totals = await invoices.getBucketTotals(bounced.businessId, new Date());
+      const totals = await invoices.getBucketTotals(bounced.businessId, NOW);
       expect(totals.notFollowedUp).toEqual({ totalCents: 2_500, count: 1, oldestDaysOverdue: 7 });
       expect(totals.followingUp.count).toBe(0);
     } finally {

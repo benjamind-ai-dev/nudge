@@ -124,6 +124,7 @@ export class PrismaDashboardSummaryRepository implements DashboardSummaryReposit
       FROM invoices
       WHERE business_id = ${businessId}::uuid
         AND status IN ('open', 'overdue', 'partial')
+        AND balance_due_cents > 0 -- same unpaid base as Outstanding (unpaidInvoiceWhere)
     `;
     const r = rows[0];
     return {

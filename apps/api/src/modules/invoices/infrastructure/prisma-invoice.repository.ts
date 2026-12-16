@@ -14,8 +14,8 @@ import {
   invoiceBucketWhere,
   startOfUtcDay,
 } from "../../../common/invoices/invoice-buckets";
+import type { InvoiceBucketTotals } from "@nudge/shared";
 import type {
-  InvoiceBucketTotals,
   InvoiceListFilter,
   InvoiceListResult,
   InvoicePaymentLinkContext,
@@ -301,7 +301,11 @@ export class PrismaInvoiceRepository implements InvoiceRepository {
     // Bucket rules are ANDed so they never override the other filters.
     if (filter.followUpState) {
       return {
-        AND: [where, invoiceBucketWhere(filter.followUpState, filter.businessId, new Date())],
+        AND: [where, invoiceBucketWhere(
+            filter.followUpState,
+            filter.businessId,
+            filter.asOf ?? new Date(),
+          )],
       };
     }
 

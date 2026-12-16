@@ -1,5 +1,6 @@
 import { GetInvoiceBucketsUseCase } from "./get-invoice-buckets.use-case";
-import type { InvoiceBucketTotals, InvoiceRepository } from "../domain/invoice.repository";
+import type { InvoiceBucketTotals } from "@nudge/shared";
+import type { InvoiceRepository } from "../domain/invoice.repository";
 
 const totals: InvoiceBucketTotals = {
   notDue: { totalCents: 1_000, count: 1 },

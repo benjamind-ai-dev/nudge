@@ -1,9 +1,6 @@
 import { Inject, Injectable } from "@nestjs/common";
-import {
-  INVOICE_REPOSITORY,
-  type InvoiceBucketTotals,
-  type InvoiceRepository,
-} from "../domain/invoice.repository";
+import type { InvoiceBucketTotals } from "@nudge/shared";
+import { INVOICE_REPOSITORY, type InvoiceRepository } from "../domain/invoice.repository";
 
 /** Sums and counts per invoice bucket (RD-12): the Home bar and the Invoices tabs. */
 @Injectable()
