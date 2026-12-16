@@ -233,7 +233,7 @@ describe("useAppLayoutViewModel — sign out (RD-18)", () => {
     } as unknown as ReturnType<typeof useBusinesses>);
   });
 
-  it("asks Clerk to sign out and land on /sign-in (the cache is cleared by the root hook)", async () => {
+  it("asks Clerk to sign out and land on /sign-in (UserQueryProvider gives each user their own cache)", async () => {
     const { result } = renderHook(() => useAppLayoutViewModel(), { wrapper });
     await act(() => result.current.signOut());
     expect(signOut).toHaveBeenCalledWith({ redirectUrl: "/sign-in" });

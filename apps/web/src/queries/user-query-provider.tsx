@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "@clerk/clerk-react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { shouldRetryQuery } from "../api/client";
@@ -45,14 +45,30 @@ export function UserQueryProvider({ children }: { children: ReactNode }) {
   let current = scope;
   if (userId !== undefined && userId !== scope.owner) {
     current =
-      scope.owner === undefined
-        ? // First time Clerk knows who this is: the cache is still empty, keep it.
+      scope.owner === undefined || scope.owner === null
+        ? // Nobody owned this cache (loading or signed out): it holds no user's
+          // data, so keep it and don't remount a sign-in that is finishing.
           { ...scope, owner: userId }
         : { owner: userId, client: makeQueryClient(), generation: scope.generation + 1 };
     // Adjusting state during render (React's "store info from previous renders"
     // pattern): React re-renders right away, before any child renders.
     setScope(current);
   }
+
+  // Once a client is replaced, stop its requests (a retry would go out with the
+  // next user's token) and drop the previous user's data from memory.
+  // Only on a real replacement, never on unmount (StrictMode's dev double-mount
+  // would otherwise cancel the app's first requests).
+  const { client } = current;
+  const previousClient = useRef(client);
+  useEffect(() => {
+    const previous = previousClient.current;
+    previousClient.current = client;
+    if (previous !== client) {
+      void previous.cancelQueries();
+      previous.clear();
+    }
+  }, [client]);
 
   return (
     <QueryClientProvider client={current.client}>

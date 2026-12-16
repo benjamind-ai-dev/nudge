@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { memo } from "react";
+import { memo, StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@clerk/clerk-react", () => ({ useAuth: vi.fn() }));
@@ -76,6 +76,36 @@ describe("UserQueryProvider (RD-18): one query cache per signed-in user", () => 
     // A late onSuccess from user A's mutation writes into A's client.
     act(() => clientA.setQueryData(["invoices"], "user_a's late write"));
     expect(pageText()).toBe("user_b's invoices");
+  });
+
+  it("signing in from signed out keeps the screen mounted (no remount mid sign-in)", async () => {
+    session(undefined);
+    const { rerender } = render(<App tick={0} />);
+    session(null);
+    rerender(<App tick={1} />);
+    const before = screen.getByTestId("page");
+    session("user_a");
+    rerender(<App tick={2} />);
+    expect(screen.getByTestId("page")).toBe(before);
+    expect(new Set(clients).size).toBe(1);
+  });
+
+  it("empties the old user's cache once the next user has their own", async () => {
+    const { rerender } = await signedInAsA();
+    const clientA = clients[0];
+    session("user_b");
+    rerender(<App tick={1} />);
+    await waitFor(() => expect(clientA.getQueryData(["invoices"])).toBeUndefined());
+  });
+
+  it("works under StrictMode: the first load is not cancelled by the dev double-mount", async () => {
+    session("user_a");
+    render(
+      <StrictMode>
+        <App tick={0} />
+      </StrictMode>,
+    );
+    await waitFor(() => expect(pageText()).toBe("user_a's invoices"));
   });
 
   it("keeps the cache when the same user comes back after a Clerk reload", async () => {
