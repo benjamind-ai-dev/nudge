@@ -63,7 +63,7 @@ function DialogContent({
         className={cn(
           "fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border bg-card px-[26px] py-6 duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-lg",
           // Phone (shell breakpoint): a bottom sheet, full width, rounded top.
-          "max-shell:top-auto! max-shell:bottom-0 max-shell:left-0! max-shell:max-h-[90vh] max-shell:max-w-none! max-shell:translate-x-0! max-shell:translate-y-0! max-shell:overflow-y-auto max-shell:rounded-t-[14px] max-shell:rounded-b-none max-shell:border-x-0 max-shell:border-b-0 max-shell:px-[18px] max-shell:pt-5 max-shell:pb-[calc(24px+env(safe-area-inset-bottom))]",
+          "max-shell:top-auto! max-shell:bottom-0 max-shell:left-0! max-shell:max-h-[90vh] max-shell:max-w-none! max-shell:translate-x-0! max-shell:translate-y-0! max-shell:overflow-y-auto max-shell:rounded-t-[14px] max-shell:rounded-b-none max-shell:border-x-0 max-shell:border-b-0 max-shell:px-[18px] max-shell:pt-5 max-shell:pb-6",
           className
         )}
         {...props}

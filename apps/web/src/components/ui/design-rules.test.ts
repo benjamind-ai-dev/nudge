@@ -1,4 +1,5 @@
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -7,16 +8,17 @@ import { describe, expect, it } from "vitest";
 // is built from. Old pages that RD-08 deletes are not checked by rule 2.
 
 const SRC = path.resolve(__dirname, "../..");
-// Everything Tailwind scans in this app (it skips node_modules and build output).
+// Everything Tailwind scans in this app: the tracked files (it skips gitignored ones).
 const WEB_ROOT = path.resolve(SRC, "..");
-const SKIP_DIRS = new Set(["node_modules", "dist", "coverage", ".turbo"]);
 
 function listFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const full = path.join(dir, name);
-    if (statSync(full).isDirectory()) return SKIP_DIRS.has(name) ? [] : listFiles(full);
-    return /\.(tsx?|jsx?|html|css)$/.test(name) && !/\.test\.tsx?$/.test(name) ? [full] : [];
-  });
+  return execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard"], {
+    cwd: dir,
+    encoding: "utf8",
+  })
+    .split("\n")
+    .filter((name) => /\.(tsx?|jsx?|html|css)$/.test(name) && !/\.test\.tsx?$/.test(name))
+    .map((name) => path.join(dir, name));
 }
 
 const SHARED_FILES = [
@@ -27,8 +29,8 @@ const SHARED_FILES = [
 
 const RAW_PALETTE =
   /\b(?:bg|text|border|ring|fill|stroke|from|to|outline|decoration)-(?:(?:black|white|slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)\b|\[(?:#|rgb|hsl|oklch))/;
-const SHADOW = /(?<![\w-])shadow(?:-(?!none\b)[\w[]|(?![\w-]))/;
-const BOLD = /\bfont-(?:semibold|bold|extrabold|black|\[[6-9]00\])/;
+const SHADOW = /(?<![\w-])(?:drop-)?shadow(?:-(?!none\b)[\w[]|(?![\w-]))/;
+const BOLD = /\bfont-(?:semibold|bold|extrabold|black|\[[6-9]00\])|font-weight:\s*(?:[6-9]00|bold)|<(?:b|strong)\b/;
 
 function offenders(files: string[], pattern: RegExp): string[] {
   return files.flatMap((file) =>
