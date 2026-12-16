@@ -24,7 +24,7 @@ export function ListCardHeader({
 }) {
   return (
     <div className="flex items-center justify-between border-b px-[18px] py-[14px]">
-      <span className="text-sm font-semibold text-foreground">{label}</span>
+      <span className="text-sm font-medium text-foreground">{label}</span>
       <span className="text-sm text-muted-foreground">
         {count} {count === 1 ? noun : `${noun}s`}
       </span>
@@ -57,7 +57,7 @@ export function ListRow({
         {icon}
       </span>
       <div className="min-w-0 flex-1">
-        <div className="text-sm font-semibold text-foreground">{title}</div>
+        <div className="text-sm font-medium text-foreground">{title}</div>
         <div className="truncate text-[12.5px] text-muted-foreground">{subtitle}</div>
       </div>
       {right}
