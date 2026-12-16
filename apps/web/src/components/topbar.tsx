@@ -7,7 +7,7 @@ interface TopbarProps {
   onSignOut: () => void;
   isSigningOut: boolean;
   signOutError: string | null;
-  userName: string;
+  userName: string | null;
   onMenuOpen: () => void;
 }
 
@@ -32,7 +32,7 @@ export function Topbar({
         isSigningOut={isSigningOut}
         signOutError={signOutError}
         onOpen={onMenuOpen}
-        ariaLabel={`Account menu for ${userName}`}
+        ariaLabel={userName ? `Account menu for ${userName}` : "Account menu"}
       >
         <Avatar initials={accountInitials} />
       </AccountMenu>

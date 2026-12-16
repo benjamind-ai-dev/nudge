@@ -20,7 +20,7 @@ interface SidebarProps {
   onSignOut: () => void;
   isSigningOut: boolean;
   signOutError: string | null;
-  userName: string;
+  userName: string | null;
   onMenuOpen: () => void;
 }
 

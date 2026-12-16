@@ -121,12 +121,13 @@ export function useAppLayoutViewModel() {
   const accountEmail = user?.primaryEmailAddress?.emailAddress ?? "";
 
   // The account menu names the person who will be signed out, not the business.
-  const userName = user?.fullName || accountEmail || "Account";
+  // null until Clerk knows who it is.
+  const userName = user?.fullName || accountEmail || null;
 
   // Sign out (RD-18). Clerk owns the redirect: with no router wired into
-  // ClerkProvider it is a full page load to /sign-in, which wipes memory. The
-  // cache is also cleared by useClearCacheWhenUserChanges (App root) the moment
-  // the session ends, however it ends.
+  // ClerkProvider it is a full page load to /sign-in, which wipes memory.
+  // UserQueryProvider (main.tsx) also gives every signed-in user their own query
+  // cache, however the session ends.
   const clerk = useClerk();
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
@@ -137,11 +138,11 @@ export function useAppLayoutViewModel() {
     try {
       await clerk.signOut({ redirectUrl: "/sign-in" });
     } catch {
-      setSignOutError("Couldn't sign out. Try again.");
-    } finally {
-      // Normally the page is already unloading; never leave "Signing out…" stuck.
       setIsSigningOut(false);
+      setSignOutError("Couldn't sign out. Try again.");
     }
+    // On success the page is unloading to /sign-in: stay "Signing out…" so a
+    // second click can't fire another sign out.
   }, [clerk]);
 
   // A failure from an earlier attempt is not news the next time the menu opens.

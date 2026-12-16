@@ -15,7 +15,7 @@ interface AccountMenuProps {
   children: ReactNode;
   triggerClassName?: string;
   /** The signed-in person (who "Sign out" signs out). */
-  userName: string;
+  userName: string | null;
   accountEmail: string;
   onSignOut: () => void;
   isSigningOut: boolean;
@@ -55,7 +55,7 @@ export function AccountMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent side={side} align={align} className="w-60">
         <DropdownMenuLabel className="font-normal">
-          <span className="block truncate text-sm text-foreground">{userName}</span>
+          <span className="block truncate text-sm text-foreground">{userName ?? "Signed in"}</span>
           {accountEmail && (
             <span className="block truncate text-xs text-muted-foreground">{accountEmail}</span>
           )}
