@@ -24,7 +24,13 @@ describe("PrismaNeedsYouRepository (integration)", () => {
 
   async function seedBusiness(connectionStatus = "connected"): Promise<Biz> {
     const account = await prisma.account.create({
-      data: { name: "Needs You", email: `needs-you-${randomUUID()}@example.com`, plan: "starter", status: "active", maxBusinesses: 1 },
+      data: {
+        name: "Needs You",
+        email: `needs-you-${randomUUID()}@example.com`,
+        plan: "starter",
+        status: "active",
+        maxBusinesses: 1,
+      },
     });
     accountIds.push(account.id);
     const business = await prisma.business.create({
@@ -48,19 +54,49 @@ describe("PrismaNeedsYouRepository (integration)", () => {
         lastSyncedAt: daysAgo(1),
       },
     });
-    const sequence = await prisma.sequence.create({ data: { businessId: business.id, name: "Default", isActive: true } });
+    const sequence = await prisma.sequence.create({
+      data: { businessId: business.id, name: "Default", isActive: true },
+    });
     const emailStep = await prisma.sequenceStep.create({
-      data: { sequenceId: sequence.id, stepOrder: 1, delayDays: 0, channel: "email", bodyTemplate: "Hi" },
+      data: {
+        sequenceId: sequence.id,
+        stepOrder: 1,
+        delayDays: 0,
+        channel: "email",
+        bodyTemplate: "Hi",
+      },
     });
     const alertStep = await prisma.sequenceStep.create({
-      data: { sequenceId: sequence.id, stepOrder: 2, delayDays: 14, channel: "email", bodyTemplate: "Call them", isOwnerAlert: true },
+      data: {
+        sequenceId: sequence.id,
+        stepOrder: 2,
+        delayDays: 14,
+        channel: "email",
+        bodyTemplate: "Call them",
+        isOwnerAlert: true,
+      },
     });
-    return { businessId: business.id, sequenceId: sequence.id, emailStepId: emailStep.id, alertStepId: alertStep.id };
+    return {
+      businessId: business.id,
+      sequenceId: sequence.id,
+      emailStepId: emailStep.id,
+      alertStepId: alertStep.id,
+    };
   }
 
-  async function addCustomer(b: Biz, companyName: string, contactEmail: string | null = null): Promise<string> {
+  async function addCustomer(
+    b: Biz,
+    companyName: string,
+    contactEmail: string | null = null,
+  ): Promise<string> {
     const c = await prisma.customer.create({
-      data: { businessId: b.businessId, externalId: randomUUID(), provider: "quickbooks", companyName, contactEmail },
+      data: {
+        businessId: b.businessId,
+        externalId: randomUUID(),
+        provider: "quickbooks",
+        companyName,
+        contactEmail,
+      },
     });
     return c.id;
   }
@@ -68,7 +104,12 @@ describe("PrismaNeedsYouRepository (integration)", () => {
   async function addInvoice(
     b: Biz,
     customerId: string,
-    opts: { number: string; balanceCents: number; dueDate: Date; status?: string },
+    opts: {
+      number: string;
+      balanceCents: number;
+      dueDate: Date;
+      status?: string;
+    },
   ): Promise<string> {
     const inv = await prisma.invoice.create({
       data: {
@@ -86,9 +127,18 @@ describe("PrismaNeedsYouRepository (integration)", () => {
     return inv.id;
   }
 
-  async function addRun(b: Biz, invoiceId: string, status = "completed"): Promise<string> {
+  async function addRun(
+    b: Biz,
+    invoiceId: string,
+    status = "completed",
+  ): Promise<string> {
     const run = await prisma.sequenceRun.create({
-      data: { invoiceId, sequenceId: b.sequenceId, status, startedAt: daysAgo(20) },
+      data: {
+        invoiceId,
+        sequenceId: b.sequenceId,
+        status,
+        startedAt: daysAgo(20),
+      },
     });
     return run.id;
   }
@@ -135,7 +185,10 @@ describe("PrismaNeedsYouRepository (integration)", () => {
     prisma = new PrismaClient();
     await prisma.$connect();
     const moduleRef = await Test.createTestingModule({
-      providers: [PrismaNeedsYouRepository, { provide: PRISMA_CLIENT, useValue: prisma }],
+      providers: [
+        PrismaNeedsYouRepository,
+        { provide: PRISMA_CLIENT, useValue: prisma },
+      ],
     }).compile();
     repo = moduleRef.get(PrismaNeedsYouRepository);
   });
@@ -160,7 +213,12 @@ describe("PrismaNeedsYouRepository (integration)", () => {
     const b = await seedBusiness();
     const harbor = await addCustomer(b, "Harbor Foods");
     for (const n of [1, 2, 3]) {
-      await addInvoice(b, harbor, { number: `DSP-${n}`, balanceCents: 100, dueDate: daysAgo(5), status: "disputed" });
+      await addInvoice(b, harbor, {
+        number: `DSP-${n}`,
+        balanceCents: 100,
+        dueDate: daysAgo(5),
+        status: "disputed",
+      });
     }
     const result = await repo.list(b.businessId, NOW, 2);
     expect(result.total).toBe(3);
@@ -170,12 +228,31 @@ describe("PrismaNeedsYouRepository (integration)", () => {
   it("lists a call even when the alert email to the owner bounced, and skips disputes with nothing owed", async () => {
     const b = await seedBusiness();
     const kite = await addCustomer(b, "Kite Studio");
-    const inv = await addInvoice(b, kite, { number: "INV-K", balanceCents: 5_000, dueDate: IN_TEN_DAYS });
+    const inv = await addInvoice(b, kite, {
+      number: "INV-K",
+      balanceCents: 5_000,
+      dueDate: IN_TEN_DAYS,
+    });
     const run = await addRun(b, inv);
-    await addMessage(b, { runId: run, invoiceId: inv, customerId: kite, stepId: b.alertStepId, to: "owner@test", isOwnerAlert: true, status: "bounced" });
-    await addInvoice(b, kite, { number: "DSP-0", balanceCents: 0, dueDate: daysAgo(5), status: "disputed" });
+    await addMessage(b, {
+      runId: run,
+      invoiceId: inv,
+      customerId: kite,
+      stepId: b.alertStepId,
+      to: "owner@test",
+      isOwnerAlert: true,
+      status: "bounced",
+    });
+    await addInvoice(b, kite, {
+      number: "DSP-0",
+      balanceCents: 0,
+      dueDate: daysAgo(5),
+      status: "disputed",
+    });
 
-    const types = (await repo.list(b.businessId, NOW, 10)).items.map((i) => i.type);
+    const types = (await repo.list(b.businessId, NOW, 10)).items.map(
+      (i) => i.type,
+    );
     expect(types).toEqual(["call"]);
   });
 
@@ -183,19 +260,42 @@ describe("PrismaNeedsYouRepository (integration)", () => {
     const b = await seedBusiness();
     // An old Xero connection left in error after the business moved to QuickBooks.
     await prisma.connection.create({
-      data: { businessId: b.businessId, provider: "xero", accessToken: "enc", refreshToken: "enc", tokenExpiresAt: IN_TEN_DAYS, status: "error" },
+      data: {
+        businessId: b.businessId,
+        provider: "xero",
+        accessToken: "enc",
+        refreshToken: "enc",
+        tokenExpiresAt: IN_TEN_DAYS,
+        status: "error",
+      },
     });
-    expect((await repo.list(b.businessId, NOW, 10)).items.some((i) => i.type === "disconnected")).toBe(false);
+    expect(
+      (await repo.list(b.businessId, NOW, 10)).items.some(
+        (i) => i.type === "disconnected",
+      ),
+    ).toBe(false);
   });
 
   it("is empty for a new account, and says it is new until a follow-up was ever started", async () => {
     const b = await seedBusiness();
     const customer = await addCustomer(b, "Pine & Co");
-    await addInvoice(b, customer, { number: "NOT-DUE", balanceCents: 10_000, dueDate: IN_TEN_DAYS });
+    await addInvoice(b, customer, {
+      number: "NOT-DUE",
+      balanceCents: 10_000,
+      dueDate: IN_TEN_DAYS,
+    });
 
-    expect(await repo.list(b.businessId, NOW, 10)).toEqual({ items: [], total: 0, isNewAccount: true });
+    expect(await repo.list(b.businessId, NOW, 10)).toEqual({
+      items: [],
+      total: 0,
+      isNewAccount: true,
+    });
 
-    const inv = await addInvoice(b, customer, { number: "FOLLOWED", balanceCents: 10_000, dueDate: IN_TEN_DAYS });
+    const inv = await addInvoice(b, customer, {
+      number: "FOLLOWED",
+      balanceCents: 10_000,
+      dueDate: IN_TEN_DAYS,
+    });
     await addRun(b, inv, "active");
     expect((await repo.list(b.businessId, NOW, 10)).isNewAccount).toBe(false);
   });
@@ -209,77 +309,195 @@ describe("PrismaNeedsYouRepository (integration)", () => {
 
       // OVERDUE: two overdue invoices nobody follows up ($1,200.50 + $300.25), oldest 21 days late.
       const harbor = await addCustomer(b, "Harbor Foods");
-      await addInvoice(b, harbor, { number: "OD-21", balanceCents: 120_050, dueDate: new Date("2026-11-25T00:00:00Z") });
-      await addInvoice(b, harbor, { number: "OD-6", balanceCents: 30_025, dueDate: new Date("2026-12-10T00:00:00Z") });
+      await addInvoice(b, harbor, {
+        number: "OD-21",
+        balanceCents: 120_050,
+        dueDate: new Date("2026-11-25T00:00:00Z"),
+      });
+      await addInvoice(b, harbor, {
+        number: "OD-6",
+        balanceCents: 30_025,
+        dueDate: new Date("2026-12-10T00:00:00Z"),
+      });
       // Overdue but followed up (active run): not in the OVERDUE row.
-      const chased = await addInvoice(b, harbor, { number: "OD-CHASED", balanceCents: 99_900, dueDate: daysAgo(30) });
+      const chased = await addInvoice(b, harbor, {
+        number: "OD-CHASED",
+        balanceCents: 99_900,
+        dueDate: daysAgo(30),
+      });
       await addRun(b, chased, "active");
 
       // REPLY: Acme replied twice on one invoice → one row, the latest reply.
       const acme = await addCustomer(b, "Acme Co", "ap@acme.test");
-      const acmeInv = await addInvoice(b, acme, { number: "INV-1001", balanceCents: 50_000, dueDate: IN_TEN_DAYS });
+      const acmeInv = await addInvoice(b, acme, {
+        number: "INV-1001",
+        balanceCents: 50_000,
+        dueDate: IN_TEN_DAYS,
+      });
       const acmeRun = await addRun(b, acmeInv);
       await addMessage(b, {
-        runId: acmeRun, invoiceId: acmeInv, customerId: acme, stepId: b.emailStepId, to: "ap@acme.test",
-        repliedAt: daysAgo(3), replyBody: "Who is this?",
+        runId: acmeRun,
+        invoiceId: acmeInv,
+        customerId: acme,
+        stepId: b.emailStepId,
+        to: "ap@acme.test",
+        repliedAt: daysAgo(3),
+        replyBody: "Who is this?",
       });
       // A handled reply on another invoice: gone.
-      const doneInv = await addInvoice(b, acme, { number: "INV-1002", balanceCents: 5_000, dueDate: IN_TEN_DAYS });
+      const doneInv = await addInvoice(b, acme, {
+        number: "INV-1002",
+        balanceCents: 5_000,
+        dueDate: IN_TEN_DAYS,
+      });
       const doneRun = await addRun(b, doneInv);
       await addMessage(b, {
-        runId: doneRun, invoiceId: doneInv, customerId: acme, stepId: b.emailStepId, to: "ap@acme.test",
-        repliedAt: daysAgo(2), replyBody: "Paid already", handledAt: daysAgo(1),
+        runId: doneRun,
+        invoiceId: doneInv,
+        customerId: acme,
+        stepId: b.emailStepId,
+        to: "ap@acme.test",
+        repliedAt: daysAgo(2),
+        replyBody: "Paid already",
+        handledAt: daysAgo(1),
       });
       const acmeRun2 = await addRun(b, acmeInv);
       ids.acmeNew = await addMessage(b, {
-        runId: acmeRun2, invoiceId: acmeInv, customerId: acme, stepId: b.emailStepId, to: "ap@acme.test",
-        repliedAt: daysAgo(1), replyBody: "We'll pay on Friday",
+        runId: acmeRun2,
+        invoiceId: acmeInv,
+        customerId: acme,
+        stepId: b.emailStepId,
+        to: "ap@acme.test",
+        repliedAt: daysAgo(1),
+        replyBody: "We'll pay on Friday",
       });
 
       // EMAIL PROBLEM: Bolt's current address bounced. Kite's bounced address was since changed: no row.
       const bolt = await addCustomer(b, "Bolt Inc", "ap@bolt.test");
-      const boltInv = await addInvoice(b, bolt, { number: "INV-2001", balanceCents: 7_000, dueDate: IN_TEN_DAYS });
+      const boltInv = await addInvoice(b, bolt, {
+        number: "INV-2001",
+        balanceCents: 7_000,
+        dueDate: IN_TEN_DAYS,
+      });
       const boltRun = await addRun(b, boltInv);
-      await addMessage(b, { runId: boltRun, invoiceId: boltInv, customerId: bolt, stepId: b.emailStepId, to: "AP@bolt.test ", status: "bounced" });
+      await addMessage(b, {
+        runId: boltRun,
+        invoiceId: boltInv,
+        customerId: bolt,
+        stepId: b.emailStepId,
+        to: "AP@bolt.test ",
+        status: "bounced",
+      });
       const kite = await addCustomer(b, "Kite Studio", "new@kite.test");
-      const kiteInv = await addInvoice(b, kite, { number: "INV-3001", balanceCents: 420_000, dueDate: IN_TEN_DAYS });
+      const kiteInv = await addInvoice(b, kite, {
+        number: "INV-3001",
+        balanceCents: 420_000,
+        dueDate: IN_TEN_DAYS,
+      });
       const kiteRun = await addRun(b, kiteInv);
-      await addMessage(b, { runId: kiteRun, invoiceId: kiteInv, customerId: kite, stepId: b.emailStepId, to: "old@kite.test", status: "bounced" });
+      await addMessage(b, {
+        runId: kiteRun,
+        invoiceId: kiteInv,
+        customerId: kite,
+        stepId: b.emailStepId,
+        to: "old@kite.test",
+        status: "bounced",
+      });
 
       // CALL: the owner alert fired on Kite's unpaid invoice ($4,200). An alert on a paid invoice and a handled one: no row.
       ids.kiteAlert = await addMessage(b, {
-        runId: kiteRun, invoiceId: kiteInv, customerId: kite, stepId: b.alertStepId, to: "owner@test", isOwnerAlert: true, sentAt: daysAgo(2),
+        runId: kiteRun,
+        invoiceId: kiteInv,
+        customerId: kite,
+        stepId: b.alertStepId,
+        to: "owner@test",
+        isOwnerAlert: true,
+        sentAt: daysAgo(2),
       });
-      const paidInv = await addInvoice(b, kite, { number: "INV-3002", balanceCents: 0, dueDate: daysAgo(40), status: "paid" });
+      const paidInv = await addInvoice(b, kite, {
+        number: "INV-3002",
+        balanceCents: 0,
+        dueDate: daysAgo(40),
+        status: "paid",
+      });
       const paidRun = await addRun(b, paidInv);
-      await addMessage(b, { runId: paidRun, invoiceId: paidInv, customerId: kite, stepId: b.alertStepId, to: "owner@test", isOwnerAlert: true });
-      const handledInv = await addInvoice(b, kite, { number: "INV-3003", balanceCents: 1_000, dueDate: IN_TEN_DAYS });
+      await addMessage(b, {
+        runId: paidRun,
+        invoiceId: paidInv,
+        customerId: kite,
+        stepId: b.alertStepId,
+        to: "owner@test",
+        isOwnerAlert: true,
+      });
+      const handledInv = await addInvoice(b, kite, {
+        number: "INV-3003",
+        balanceCents: 1_000,
+        dueDate: IN_TEN_DAYS,
+      });
       const handledRun = await addRun(b, handledInv);
       await addMessage(b, {
-        runId: handledRun, invoiceId: handledInv, customerId: kite, stepId: b.alertStepId, to: "owner@test",
-        isOwnerAlert: true, handledAt: daysAgo(1),
+        runId: handledRun,
+        invoiceId: handledInv,
+        customerId: kite,
+        stepId: b.alertStepId,
+        to: "owner@test",
+        isOwnerAlert: true,
+        handledAt: daysAgo(1),
       });
 
       // DISPUTED: Harbor disputed INV-1051 ($880).
-      await addInvoice(b, harbor, { number: "INV-1051", balanceCents: 88_000, dueDate: daysAgo(10), status: "disputed" });
+      await addInvoice(b, harbor, {
+        number: "INV-1051",
+        balanceCents: 88_000,
+        dueDate: daysAgo(10),
+        status: "disputed",
+      });
 
       // Another business's reply, alert and overdue invoice never show here.
       const other = await seedBusiness();
-      const otherCustomer = await addCustomer(other, "Elsewhere Ltd", "x@else.test");
-      const otherInv = await addInvoice(other, otherCustomer, { number: "ELSE-1", balanceCents: 1, dueDate: daysAgo(99) });
+      const otherCustomer = await addCustomer(
+        other,
+        "Elsewhere Ltd",
+        "x@else.test",
+      );
+      const otherInv = await addInvoice(other, otherCustomer, {
+        number: "ELSE-1",
+        balanceCents: 1,
+        dueDate: daysAgo(99),
+      });
       const otherRun = await addRun(other, otherInv);
-      await addMessage(other, { runId: otherRun, invoiceId: otherInv, customerId: otherCustomer, stepId: other.emailStepId, to: "x@else.test", repliedAt: daysAgo(1), replyBody: "nope" });
+      await addMessage(other, {
+        runId: otherRun,
+        invoiceId: otherInv,
+        customerId: otherCustomer,
+        stepId: other.emailStepId,
+        to: "x@else.test",
+        repliedAt: daysAgo(1),
+        replyBody: "nope",
+      });
     });
 
     it("lists the 6 kinds in order, each with what its row shows", async () => {
       const result = await repo.list(b.businessId, NOW, 10);
 
-      expect(result.items.map((i) => i.type)).toEqual(["disconnected", "reply", "overdue", "email_problem", "call", "disputed"]);
+      expect(result.items.map((i) => i.type)).toEqual([
+        "disconnected",
+        "reply",
+        "overdue",
+        "email_problem",
+        "call",
+        "disputed",
+      ]);
       expect(result.total).toBe(6);
       expect(result.isNewAccount).toBe(false);
 
-      const [disconnected, reply, overdue, emailProblem, call, disputed] = result.items;
-      expect(disconnected).toEqual({ type: "disconnected", id: expect.any(String), provider: "quickbooks" });
+      const [disconnected, reply, overdue, emailProblem, call, disputed] =
+        result.items;
+      expect(disconnected).toEqual({
+        type: "disconnected",
+        id: expect.any(String),
+        provider: "quickbooks",
+      });
       expect(reply).toEqual({
         type: "reply",
         id: ids.acmeNew,
@@ -290,18 +508,42 @@ describe("PrismaNeedsYouRepository (integration)", () => {
         replyText: "We'll pay on Friday",
         repliedAt: daysAgo(1).toISOString(),
       });
-      expect(overdue).toEqual({ type: "overdue", id: "overdue", count: 2, totalCents: 150_075, oldestDaysOverdue: 21 });
-      expect(emailProblem).toMatchObject({ type: "email_problem", customerName: "Bolt Inc", email: "ap@bolt.test", problem: "bounced" });
-      expect(call).toMatchObject({ type: "call", id: ids.kiteAlert, invoiceNumber: "INV-3001", customerName: "Kite Studio", balanceDueCents: 420_000 });
+      expect(overdue).toEqual({
+        type: "overdue",
+        id: "overdue",
+        count: 2,
+        totalCents: 150_075,
+        oldestDaysOverdue: 21,
+      });
+      expect(emailProblem).toMatchObject({
+        type: "email_problem",
+        customerName: "Bolt Inc",
+        email: "ap@bolt.test",
+        problem: "bounced",
+      });
+      expect(call).toMatchObject({
+        type: "call",
+        id: ids.kiteAlert,
+        invoiceNumber: "INV-3001",
+        customerName: "Kite Studio",
+        balanceDueCents: 420_000,
+      });
       expect(disputed).toEqual({
-        type: "disputed", id: expect.any(String), invoiceId: expect.any(String),
-        invoiceNumber: "INV-1051", customerName: "Harbor Foods", balanceDueCents: 88_000,
+        type: "disputed",
+        id: expect.any(String),
+        invoiceId: expect.any(String),
+        invoiceNumber: "INV-1051",
+        customerName: "Harbor Foods",
+        balanceDueCents: 88_000,
       });
     });
 
     it("returns the first rows up to the limit, with the full total", async () => {
       const result = await repo.list(b.businessId, NOW, 2);
-      expect(result.items.map((i) => i.type)).toEqual(["disconnected", "reply"]);
+      expect(result.items.map((i) => i.type)).toEqual([
+        "disconnected",
+        "reply",
+      ]);
       expect(result.total).toBe(6);
     });
   });
@@ -311,13 +553,47 @@ describe("PrismaNeedsYouRepository (integration)", () => {
     async function seedHandled() {
       const b = await seedBusiness();
       const acme = await addCustomer(b, "Acme Co", "ap@acme.test");
-      const inv = await addInvoice(b, acme, { number: "INV-1001", balanceCents: 50_000, dueDate: IN_TEN_DAYS });
+      const inv = await addInvoice(b, acme, {
+        number: "INV-1001",
+        balanceCents: 50_000,
+        dueDate: IN_TEN_DAYS,
+      });
       const run1 = await addRun(b, inv);
       const run2 = await addRun(b, inv);
-      const oldReply = await addMessage(b, { runId: run1, invoiceId: inv, customerId: acme, stepId: b.emailStepId, to: "ap@acme.test", repliedAt: daysAgo(3), replyBody: "Who is this?" });
-      const newReply = await addMessage(b, { runId: run2, invoiceId: inv, customerId: acme, stepId: b.emailStepId, to: "ap@acme.test", repliedAt: daysAgo(1), replyBody: "Friday" });
-      const alert = await addMessage(b, { runId: run1, invoiceId: inv, customerId: acme, stepId: b.alertStepId, to: "owner@test", isOwnerAlert: true });
-      const plain = await addMessage(b, { runId: run2, invoiceId: inv, customerId: acme, stepId: b.alertStepId, to: "ap@acme.test", channel: "sms" });
+      const oldReply = await addMessage(b, {
+        runId: run1,
+        invoiceId: inv,
+        customerId: acme,
+        stepId: b.emailStepId,
+        to: "ap@acme.test",
+        repliedAt: daysAgo(3),
+        replyBody: "Who is this?",
+      });
+      const newReply = await addMessage(b, {
+        runId: run2,
+        invoiceId: inv,
+        customerId: acme,
+        stepId: b.emailStepId,
+        to: "ap@acme.test",
+        repliedAt: daysAgo(1),
+        replyBody: "Friday",
+      });
+      const alert = await addMessage(b, {
+        runId: run1,
+        invoiceId: inv,
+        customerId: acme,
+        stepId: b.alertStepId,
+        to: "owner@test",
+        isOwnerAlert: true,
+      });
+      const plain = await addMessage(b, {
+        runId: run2,
+        invoiceId: inv,
+        customerId: acme,
+        stepId: b.alertStepId,
+        to: "ap@acme.test",
+        channel: "sms",
+      });
       return { b, oldReply, newReply, alert, plain };
     }
 
@@ -325,19 +601,91 @@ describe("PrismaNeedsYouRepository (integration)", () => {
       const { b, oldReply, newReply } = await seedHandled();
       expect(await repo.markHandled(b.businessId, newReply)).toBe(true);
 
-      expect((await repo.list(b.businessId, NOW, 10)).items.some((i) => i.type === "reply")).toBe(false);
-      expect((await prisma.message.findUniqueOrThrow({ where: { id: oldReply } })).handledAt).not.toBeNull();
+      expect(
+        (await repo.list(b.businessId, NOW, 10)).items.some(
+          (i) => i.type === "reply",
+        ),
+      ).toBe(false);
+      expect(
+        (await prisma.message.findUniqueOrThrow({ where: { id: oldReply } }))
+          .handledAt,
+      ).not.toBeNull();
+    });
+
+    it("shows a newer reply even when the worker's clock runs behind the database's", async () => {
+      const { b, newReply } = await seedHandled();
+      await repo.markHandled(b.businessId, newReply);
+      // The worker stamps the next reply 1 s after the handled one: still in
+      // the past by the database's clock, but newer than what was handled.
+      const later = new Date(daysAgo(1).getTime() + 1_000);
+      await prisma.message.update({
+        where: { id: newReply },
+        data: { repliedAt: later, replyBody: "Actually Monday" },
+      });
+
+      const replies = (await repo.list(b.businessId, NOW, 10)).items.filter(
+        (i) => i.type === "reply",
+      );
+      expect(replies.map((r) => r.id)).toEqual([newReply]);
+    });
+
+    it("keeps two customers' replies apart even with the same time and text", async () => {
+      const b = await seedBusiness();
+      const same = { repliedAt: daysAgo(1), replyBody: "" };
+      const ids: string[] = [];
+      for (const [name, email] of [
+        ["Acme Co", "ap@acme.test"],
+        ["Kite Studio", "ap@kite.test"],
+      ]) {
+        const c = await addCustomer(b, name, email);
+        const inv = await addInvoice(b, c, {
+          number: `INV-${name}`,
+          balanceCents: 1_000,
+          dueDate: IN_TEN_DAYS,
+        });
+        const run = await addRun(b, inv);
+        ids.push(
+          await addMessage(b, {
+            runId: run,
+            invoiceId: inv,
+            customerId: c,
+            stepId: b.emailStepId,
+            to: email,
+            ...same,
+          }),
+        );
+      }
+
+      expect(
+        (await repo.list(b.businessId, NOW, 10)).items.filter(
+          (i) => i.type === "reply",
+        ),
+      ).toHaveLength(2);
+      await repo.markHandled(b.businessId, ids[0]);
+      const left = (await repo.list(b.businessId, NOW, 10)).items.filter(
+        (i) => i.type === "reply",
+      );
+      expect(left.map((r) => r.id)).toEqual([ids[1]]);
     });
 
     it("marks a call handled, and keeps the first time when marked twice", async () => {
       const { b, alert } = await seedHandled();
       expect(await repo.markHandled(b.businessId, alert)).toBe(true);
-      const first = (await prisma.message.findUniqueOrThrow({ where: { id: alert } })).handledAt;
+      const first = (
+        await prisma.message.findUniqueOrThrow({ where: { id: alert } })
+      ).handledAt;
       expect(first).not.toBeNull();
       expect(await repo.markHandled(b.businessId, alert)).toBe(true);
 
-      expect((await prisma.message.findUniqueOrThrow({ where: { id: alert } })).handledAt).toEqual(first);
-      expect((await repo.list(b.businessId, NOW, 10)).items.some((i) => i.type === "call")).toBe(false);
+      expect(
+        (await prisma.message.findUniqueOrThrow({ where: { id: alert } }))
+          .handledAt,
+      ).toEqual(first);
+      expect(
+        (await repo.list(b.businessId, NOW, 10)).items.some(
+          (i) => i.type === "call",
+        ),
+      ).toBe(false);
     });
 
     it("brings a reply back when the customer replies again after it was handled", async () => {
@@ -345,35 +693,65 @@ describe("PrismaNeedsYouRepository (integration)", () => {
       await repo.markHandled(b.businessId, newReply);
       // The worker records a new reply on the same message (same thread).
       const later = new Date(NOW.getTime() + DAY_MS);
-      await prisma.message.update({ where: { id: newReply }, data: { repliedAt: later, replyBody: "We dispute the amount" } });
+      await prisma.message.update({
+        where: { id: newReply },
+        data: { repliedAt: later, replyBody: "We dispute the amount" },
+      });
 
-      const reply = (await repo.list(b.businessId, later, 10)).items.find((i) => i.type === "reply");
-      expect(reply).toMatchObject({ id: newReply, replyText: "We dispute the amount" });
+      const reply = (await repo.list(b.businessId, later, 10)).items.find(
+        (i) => i.type === "reply",
+      );
+      expect(reply).toMatchObject({
+        id: newReply,
+        replyText: "We dispute the amount",
+      });
     });
 
     it("clears every call alert on the invoice, whichever one is shown", async () => {
       const { b, alert } = await seedHandled();
-      const shown = await prisma.message.findUniqueOrThrow({ where: { id: alert } });
+      const shown = await prisma.message.findUniqueOrThrow({
+        where: { id: alert },
+      });
       // A second alert on the same invoice, created later but sent earlier than the shown one.
       const run3 = await addRun(b, shown.invoiceId);
       const other = await addMessage(b, {
-        runId: run3, invoiceId: shown.invoiceId, customerId: shown.customerId, stepId: b.alertStepId,
-        to: "owner@test", isOwnerAlert: true, sentAt: daysAgo(9),
+        runId: run3,
+        invoiceId: shown.invoiceId,
+        customerId: shown.customerId,
+        stepId: b.alertStepId,
+        to: "owner@test",
+        isOwnerAlert: true,
+        sentAt: daysAgo(9),
       });
 
       expect(await repo.markHandled(b.businessId, alert)).toBe(true);
-      expect((await prisma.message.findUniqueOrThrow({ where: { id: other } })).handledAt).not.toBeNull();
-      expect((await repo.list(b.businessId, NOW, 10)).items.some((i) => i.type === "call")).toBe(false);
+      expect(
+        (await prisma.message.findUniqueOrThrow({ where: { id: other } }))
+          .handledAt,
+      ).not.toBeNull();
+      expect(
+        (await repo.list(b.businessId, NOW, 10)).items.some(
+          (i) => i.type === "call",
+        ),
+      ).toBe(false);
     });
 
     it("refuses an alert Home doesn't show (not sent yet, or the invoice is paid)", async () => {
       const { b, alert } = await seedHandled();
-      await prisma.message.update({ where: { id: alert }, data: { status: "queued" } });
+      await prisma.message.update({
+        where: { id: alert },
+        data: { status: "queued" },
+      });
       expect(await repo.markHandled(b.businessId, alert)).toBe(false);
 
       const paid = await seedHandled();
-      const inv = (await prisma.message.findUniqueOrThrow({ where: { id: paid.alert } })).invoiceId;
-      await prisma.invoice.update({ where: { id: inv }, data: { status: "paid", balanceDueCents: 0 } });
+      const inv = (
+        await prisma.message.findUniqueOrThrow({ where: { id: paid.alert } })
+      ).invoiceId;
+      await prisma.invoice.update({
+        where: { id: inv },
+        data: { status: "paid", balanceDueCents: 0 },
+      });
       expect(await repo.markHandled(paid.b.businessId, paid.alert)).toBe(false);
     });
 
@@ -381,21 +759,42 @@ describe("PrismaNeedsYouRepository (integration)", () => {
       const { b, alert } = await seedHandled();
       // The owner replies to the alert email after the reply rows were handled.
       const later = new Date(NOW.getTime() + DAY_MS);
-      await prisma.message.update({ where: { id: alert }, data: { repliedAt: later, replyBody: "Noted, will call" } });
+      await prisma.message.update({
+        where: { id: alert },
+        data: { repliedAt: later, replyBody: "Noted, will call" },
+      });
 
-      const replies = (await repo.list(b.businessId, later, 10)).items.filter((i) => i.type === "reply");
+      const replies = (await repo.list(b.businessId, later, 10)).items.filter(
+        (i) => i.type === "reply",
+      );
       expect(replies.map((r) => r.id)).not.toContain(alert);
     });
 
     it("shows one untagged reply that landed on several invoices as one row, and handles it once", async () => {
       const b = await seedBusiness();
       const acme = await addCustomer(b, "Acme Co", "ap@acme.test");
-      const sameReply = { repliedAt: daysAgo(1), replyBody: "Paying all three Friday" };
+      const sameReply = {
+        repliedAt: daysAgo(1),
+        replyBody: "Paying all three Friday",
+      };
       const ids: string[] = [];
       for (const n of [1, 2, 3]) {
-        const inv = await addInvoice(b, acme, { number: `INV-${n}`, balanceCents: 1_000, dueDate: IN_TEN_DAYS });
+        const inv = await addInvoice(b, acme, {
+          number: `INV-${n}`,
+          balanceCents: 1_000,
+          dueDate: IN_TEN_DAYS,
+        });
         const run = await addRun(b, inv);
-        ids.push(await addMessage(b, { runId: run, invoiceId: inv, customerId: acme, stepId: b.emailStepId, to: "ap@acme.test", ...sameReply }));
+        ids.push(
+          await addMessage(b, {
+            runId: run,
+            invoiceId: inv,
+            customerId: acme,
+            stepId: b.emailStepId,
+            to: "ap@acme.test",
+            ...sameReply,
+          }),
+        );
       }
 
       const before = await repo.list(b.businessId, NOW, 10);
@@ -404,21 +803,48 @@ describe("PrismaNeedsYouRepository (integration)", () => {
 
       const shown = before.items[0].id;
       expect(await repo.markHandled(b.businessId, shown)).toBe(true);
-      const handled = await prisma.message.findMany({ where: { id: { in: ids } }, select: { handledAt: true } });
+      const handled = await prisma.message.findMany({
+        where: { id: { in: ids } },
+        select: { handledAt: true },
+      });
       expect(handled.every((m) => m.handledAt !== null)).toBe(true);
     });
 
     it("clears older replies on every invoice the email landed on, so none pops up after", async () => {
       const b = await seedBusiness();
       const acme = await addCustomer(b, "Acme Co", "ap@acme.test");
-      const invA = await addInvoice(b, acme, { number: "INV-A", balanceCents: 1_000, dueDate: IN_TEN_DAYS });
-      const invB = await addInvoice(b, acme, { number: "INV-B", balanceCents: 1_000, dueDate: IN_TEN_DAYS });
+      const invA = await addInvoice(b, acme, {
+        number: "INV-A",
+        balanceCents: 1_000,
+        dueDate: IN_TEN_DAYS,
+      });
+      const invB = await addInvoice(b, acme, {
+        number: "INV-B",
+        balanceCents: 1_000,
+        dueDate: IN_TEN_DAYS,
+      });
       // Day 1: a tagged reply on B. Day 2: one untagged reply recorded on A and B.
       const runB1 = await addRun(b, invB);
-      const olderOnB = await addMessage(b, { runId: runB1, invoiceId: invB, customerId: acme, stepId: b.emailStepId, to: "ap@acme.test", repliedAt: daysAgo(2), replyBody: "Who is this?" });
+      const olderOnB = await addMessage(b, {
+        runId: runB1,
+        invoiceId: invB,
+        customerId: acme,
+        stepId: b.emailStepId,
+        to: "ap@acme.test",
+        repliedAt: daysAgo(2),
+        replyBody: "Who is this?",
+      });
       for (const inv of [invA, invB]) {
         const run = await addRun(b, inv);
-        await addMessage(b, { runId: run, invoiceId: inv, customerId: acme, stepId: b.emailStepId, to: "ap@acme.test", repliedAt: daysAgo(1), replyBody: "Paying both Friday" });
+        await addMessage(b, {
+          runId: run,
+          invoiceId: inv,
+          customerId: acme,
+          stepId: b.emailStepId,
+          to: "ap@acme.test",
+          repliedAt: daysAgo(1),
+          replyBody: "Paying both Friday",
+        });
       }
 
       const shown = (await repo.list(b.businessId, NOW, 10)).items;
@@ -426,25 +852,44 @@ describe("PrismaNeedsYouRepository (integration)", () => {
       await repo.markHandled(b.businessId, shown[0].id);
 
       expect((await repo.list(b.businessId, NOW, 10)).items).toEqual([]);
-      expect((await prisma.message.findUniqueOrThrow({ where: { id: olderOnB } })).handledAt).not.toBeNull();
+      expect(
+        (await prisma.message.findUniqueOrThrow({ where: { id: olderOnB } }))
+          .handledAt,
+      ).not.toBeNull();
     });
 
     it("leaves a message's last-edited time alone (the bounced-address rule reads it)", async () => {
       const { b, newReply, alert } = await seedHandled();
-      const before = await prisma.message.findMany({ where: { id: { in: [newReply, alert] } }, select: { id: true, updatedAt: true } });
+      const before = await prisma.message.findMany({
+        where: { id: { in: [newReply, alert] } },
+        select: { id: true, updatedAt: true },
+      });
       await repo.markHandled(b.businessId, newReply);
       await repo.markHandled(b.businessId, alert);
-      const after = await prisma.message.findMany({ where: { id: { in: [newReply, alert] } }, select: { id: true, updatedAt: true } });
+      const after = await prisma.message.findMany({
+        where: { id: { in: [newReply, alert] } },
+        select: { id: true, updatedAt: true },
+      });
       expect(after).toEqual(expect.arrayContaining(before));
     });
 
     it("refuses another business's message, a plain message and an unknown id", async () => {
       const mine = await seedHandled();
       const theirs = await seedHandled();
-      expect(await repo.markHandled(mine.b.businessId, theirs.newReply)).toBe(false);
+      expect(await repo.markHandled(mine.b.businessId, theirs.newReply)).toBe(
+        false,
+      );
       expect(await repo.markHandled(mine.b.businessId, mine.plain)).toBe(false);
-      expect(await repo.markHandled(mine.b.businessId, randomUUID())).toBe(false);
-      expect((await prisma.message.findUniqueOrThrow({ where: { id: theirs.newReply } })).handledAt).toBeNull();
+      expect(await repo.markHandled(mine.b.businessId, randomUUID())).toBe(
+        false,
+      );
+      expect(
+        (
+          await prisma.message.findUniqueOrThrow({
+            where: { id: theirs.newReply },
+          })
+        ).handledAt,
+      ).toBeNull();
     });
   });
 });

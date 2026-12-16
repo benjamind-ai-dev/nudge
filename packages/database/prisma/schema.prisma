@@ -315,7 +315,8 @@ model Message {
   clickedAt         DateTime? @map("clicked_at") @db.Timestamptz
   repliedAt         DateTime? @map("replied_at") @db.Timestamptz
   replyBody         String?   @map("reply_body") @db.Text
-  /// When the owner marked this reply (or owner-alert call) handled on Home; null = still needs them.
+  /// Home "Needs you": null = still needs the owner. A reply stores the replied_at it was
+  /// handled at (same clock as the next reply, so a newer reply reopens it); an alert stores when.
   handledAt         DateTime? @map("handled_at") @db.Timestamptz
   aiDraftResponse   String?   @map("ai_draft_response") @db.Text
   sentAt            DateTime? @map("sent_at") @db.Timestamptz

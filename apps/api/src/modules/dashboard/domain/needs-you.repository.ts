@@ -11,8 +11,8 @@ export interface NeedsYouRepository {
   list(businessId: string, now: Date, limit: number): Promise<NeedsYou>;
 
   /**
-   * Marks a reply or an owner-alert call handled, at the database's time (the
-   * clock replies are compared with). Returns false when the business has no
+   * Marks a reply or an owner-alert call handled. A reply is stamped with its
+   * own reply time, so a later reply (same worker clock) always reopens it. Returns false when the business has no
    * such row on Home (wrong business, unknown id, or neither a reply nor a
    * listed alert). Marking twice keeps the first time.
    */

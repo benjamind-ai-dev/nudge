@@ -122,6 +122,7 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
       },
       select: {
         invoiceId: true,
+        customerId: true,
         repliedAt: true,
         replyBody: true,
         isOwnerAlert: true,
@@ -154,9 +155,11 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
     // Every invoice this email was recorded on (an untagged reply lands on
     // several): clear it there, and any older reply on those invoices, so no
     // older reply pops up as a "new" row afterwards.
+    // A reply's handled_at is its own replied_at: a later reply is compared on
+    // the worker's clock only, so it reopens the row whatever the clocks say.
     await this.prisma.$executeRaw`
       UPDATE messages
-      SET handled_at = now()
+      SET handled_at = replied_at
       WHERE business_id = ${businessId}::uuid
         AND is_owner_alert = false
         AND replied_at IS NOT NULL
@@ -170,7 +173,11 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
             AND same.is_owner_alert = false
             AND (
               same.id = ${messageId}::uuid
-              OR (same.replied_at = ${repliedAt} AND same.reply_body IS NOT DISTINCT FROM ${message.replyBody})
+              OR (
+                same.customer_id = ${message.customerId}::uuid
+                AND same.replied_at = ${repliedAt}
+                AND same.reply_body IS NOT DISTINCT FROM ${message.replyBody}
+              )
             )
         )
     `;
@@ -211,10 +218,11 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
       SELECT *, COUNT(*) OVER () AS section_total FROM (
         -- An untagged reply is recorded on every invoice it matched (same time,
         -- same text): show that one email once.
-        SELECT DISTINCT ON (replied_at, reply_body) * FROM (
+        SELECT DISTINCT ON (customer_id, replied_at, reply_body) * FROM (
         SELECT DISTINCT ON (m.invoice_id)
           m.id::text        AS id,
           m.invoice_id::text AS invoice_id,
+          m.customer_id     AS customer_id,
           i.invoice_number  AS invoice_number,
           c.company_name    AS customer_name,
           m.recipient_email AS recipient_email,
@@ -230,7 +238,7 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
           AND (m.handled_at IS NULL OR m.handled_at < m.replied_at)
         ORDER BY m.invoice_id, m.replied_at DESC
         ) per_invoice
-        ORDER BY replied_at, reply_body, id
+        ORDER BY customer_id, replied_at, reply_body, id
       ) latest
       ORDER BY replied_at DESC
       LIMIT ${limit}
