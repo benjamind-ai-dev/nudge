@@ -6,6 +6,6 @@ UPDATE "messages"
 SET "handled_at" = now()
 WHERE "handled_at" IS NULL
   AND (
-    ("replied_at" IS NOT NULL AND "replied_at" < now() - interval '7 days')
+    ("is_owner_alert" = false AND "replied_at" IS NOT NULL AND "replied_at" < now() - interval '7 days')
     OR ("is_owner_alert" = true AND COALESCE("sent_at", "created_at") < now() - interval '7 days')
   );

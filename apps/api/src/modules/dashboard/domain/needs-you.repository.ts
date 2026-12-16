@@ -11,9 +11,10 @@ export interface NeedsYouRepository {
   list(businessId: string, now: Date, limit: number): Promise<NeedsYou>;
 
   /**
-   * Marks a reply or an owner-alert call handled. Returns false when the
-   * business has no such message (wrong business, unknown id, or a message
-   * that is neither a reply nor an owner alert). Marking twice keeps the first time.
+   * Marks a reply or an owner-alert call handled, at the database's time (the
+   * clock replies are compared with). Returns false when the business has no
+   * such row on Home (wrong business, unknown id, or neither a reply nor a
+   * listed alert). Marking twice keeps the first time.
    */
-  markHandled(businessId: string, messageId: string, now: Date): Promise<boolean>;
+  markHandled(businessId: string, messageId: string): Promise<boolean>;
 }

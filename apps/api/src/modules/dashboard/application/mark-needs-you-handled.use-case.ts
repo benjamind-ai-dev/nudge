@@ -11,7 +11,7 @@ export class MarkNeedsYouHandledUseCase {
   ) {}
 
   async execute(businessId: string, messageId: string): Promise<void> {
-    const found = await this.repo.markHandled(businessId, messageId, new Date());
+    const found = await this.repo.markHandled(businessId, messageId);
     if (!found) throw new NeedsYouMessageNotFoundError(messageId);
   }
 }

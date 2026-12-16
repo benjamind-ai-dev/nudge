@@ -108,11 +108,7 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
     };
   }
 
-  async markHandled(
-    businessId: string,
-    messageId: string,
-    now: Date,
-  ): Promise<boolean> {
+  async markHandled(businessId: string, messageId: string): Promise<boolean> {
     // Only what Home lists can be handled: a reply, or an alert on a call row.
     const message = await this.prisma.message.findFirst({
       where: {
@@ -139,7 +135,7 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
     if (message.isOwnerAlert) {
       await this.prisma.$executeRaw`
         UPDATE messages m
-        SET handled_at = ${now}
+        SET handled_at = now()
         FROM invoices i
         WHERE i.id = m.invoice_id
           AND i.business_id = m.business_id
@@ -153,19 +149,29 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
       `;
       return true;
     }
-    const repliedAt = message.repliedAt ?? now;
+    if (!message.repliedAt) return false;
+    const repliedAt = message.repliedAt;
+    // Every invoice this email was recorded on (an untagged reply lands on
+    // several): clear it there, and any older reply on those invoices, so no
+    // older reply pops up as a "new" row afterwards.
     await this.prisma.$executeRaw`
       UPDATE messages
-      SET handled_at = ${now}
+      SET handled_at = now()
       WHERE business_id = ${businessId}::uuid
         AND is_owner_alert = false
         AND replied_at IS NOT NULL
+        AND replied_at <= ${repliedAt}
         -- Not handled since its latest reply (a newer reply reopens it).
         AND (handled_at IS NULL OR handled_at < replied_at)
-        AND (
-          (invoice_id = ${message.invoiceId}::uuid AND replied_at <= ${repliedAt})
-          -- The same untagged email recorded on other invoices (shown as one row).
-          OR (replied_at = ${repliedAt} AND reply_body IS NOT DISTINCT FROM ${message.replyBody})
+        AND invoice_id IN (
+          SELECT same.invoice_id
+          FROM messages same
+          WHERE same.business_id = ${businessId}::uuid
+            AND same.is_owner_alert = false
+            AND (
+              same.id = ${messageId}::uuid
+              OR (same.replied_at = ${repliedAt} AND same.reply_body IS NOT DISTINCT FROM ${message.replyBody})
+            )
         )
     `;
     return true;

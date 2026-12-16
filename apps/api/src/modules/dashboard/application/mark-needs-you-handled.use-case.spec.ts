@@ -7,15 +7,12 @@ function repoWith(found: boolean): NeedsYouRepository {
 }
 
 describe("MarkNeedsYouHandledUseCase", () => {
-  it("marks the reply or call handled now", async () => {
+  it("marks the business's reply or call handled", async () => {
     const repo = repoWith(true);
-    const before = Date.now();
 
     await new MarkNeedsYouHandledUseCase(repo).execute("biz-1", "msg-1");
 
-    const [businessId, messageId, now] = (repo.markHandled as jest.Mock).mock.calls[0];
-    expect([businessId, messageId]).toEqual(["biz-1", "msg-1"]);
-    expect((now as Date).getTime()).toBeGreaterThanOrEqual(before);
+    expect(repo.markHandled).toHaveBeenCalledWith("biz-1", "msg-1");
   });
 
   it("fails with not found when the business has no such reply or call", async () => {
