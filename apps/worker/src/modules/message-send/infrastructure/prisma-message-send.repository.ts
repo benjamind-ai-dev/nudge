@@ -1,6 +1,11 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { PrismaClient, Prisma, entitledBusinessWhere } from "@nudge/database";
-import type { ConnectionStatus, ProviderName } from "@nudge/connections-domain";
+import {
+  PrismaClient,
+  Prisma,
+  SENDABLE_INVOICE_PROVIDERS,
+  sendableInvoiceWhere,
+} from "@nudge/database";
+import type { ProviderName } from "@nudge/connections-domain";
 import { PRISMA_CLIENT } from "../../../common/database/database.module";
 import {
   isValidChannel,
@@ -82,36 +87,8 @@ const RUN_SELECT = {
   },
 } satisfies Prisma.SequenceRunSelect;
 
-const INVOICE_PROVIDERS = ["quickbooks", "xero"] as const satisfies readonly ProviderName[];
-
-/**
- * Invoice filter for "we may email about this invoice right now":
- * - the business is not deleted and its account is paid, and
- * - the connection for the invoice's own provider is `connected`, and
- * - that connection has finished a sync since it was (re)connected.
- *
- * When tokens expire or access is revoked, sync stops, so the invoice may
- * already be paid without us knowing. Runs are held (left active, not sent)
- * until the business reconnects and a sync has caught up. An invoice from any
- * other provider is held.
- */
-function sendableInvoiceWhere(): Prisma.InvoiceWhereInput {
-  return {
-    business: entitledBusinessWhere(),
-    OR: INVOICE_PROVIDERS.map((provider) => ({
-      provider,
-      business: {
-        connections: {
-          some: {
-            provider,
-            status: "connected" satisfies ConnectionStatus,
-            lastSyncedAt: { not: null },
-          },
-        },
-      },
-    })),
-  };
-}
+// The shared rule must only name providers the connections domain knows.
+SENDABLE_INVOICE_PROVIDERS satisfies readonly ProviderName[];
 
 type RunRow = Prisma.SequenceRunGetPayload<{ select: typeof RUN_SELECT }>;
 type StepRow = NonNullable<RunRow["currentStep"]>;

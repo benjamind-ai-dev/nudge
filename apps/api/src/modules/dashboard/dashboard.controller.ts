@@ -5,7 +5,10 @@ import { BusinessAuthorizationService } from "../../common/auth-context/business
 import { GetDashboardSummaryUseCase } from "./application/get-dashboard-summary.use-case";
 import { GetNeedsAttentionUseCase } from "./application/get-needs-attention.use-case";
 import { GetRecentWinsUseCase } from "./application/get-recent-wins.use-case";
+import { GetComingUpUseCase } from "./application/get-coming-up.use-case";
 import {
+  comingUpQuerySchema,
+  type ComingUpQuery,
   dashboardSummaryQuerySchema,
   type DashboardSummaryQuery,
   needsAttentionQuerySchema,
@@ -20,6 +23,7 @@ export class DashboardController {
     private readonly getDashboardSummary: GetDashboardSummaryUseCase,
     private readonly getNeedsAttention: GetNeedsAttentionUseCase,
     private readonly getRecentWins: GetRecentWinsUseCase,
+    private readonly getComingUp: GetComingUpUseCase,
     private readonly businessAuth: BusinessAuthorizationService,
   ) {}
 
@@ -53,6 +57,17 @@ export class DashboardController {
   ) {
     await this.businessAuth.assertCallerOwnsBusiness(clerkUserId, query.businessId);
     const data = await this.getRecentWins.execute(query.businessId, query.limit);
+    return { data };
+  }
+
+  @Get("coming-up")
+  async comingUp(
+    @AccountId() clerkUserId: string,
+    @Query(new ZodValidationPipe(comingUpQuerySchema))
+    query: ComingUpQuery,
+  ) {
+    await this.businessAuth.assertCallerOwnsBusiness(clerkUserId, query.businessId);
+    const data = await this.getComingUp.execute(query.businessId, query.limit);
     return { data };
   }
 }
