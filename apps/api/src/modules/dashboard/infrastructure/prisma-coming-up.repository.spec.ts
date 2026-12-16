@@ -234,13 +234,33 @@ describe("PrismaComingUpRepository (integration)", () => {
     expect(result.items.map((i) => i.runId)).toEqual([later]);
   });
 
-  it("shows a send that is already due (e.g. after a reconnect) as now, not in the past", async () => {
+  it("shows a send that just came due as now, not in the past", async () => {
     const f = await seed();
-    await addRun(prisma, f, { invoiceNumber: "INV-LATE", stepId: f.stepIds.named, status: "active", sendInMs: -5 * DAY_MS });
+    await addRun(prisma, f, { invoiceNumber: "INV-DUE", stepId: f.stepIds.named, status: "active", sendInMs: -5 * 60 * 1000 });
 
     const result = await repo.list(f.businessId, UNTIL, 20);
 
     expect(result.items).toHaveLength(1);
     expect(new Date(result.items[0].sendAt).getTime()).toBeGreaterThanOrEqual(NOW.getTime());
+  });
+
+  it("leaves out runs stuck in the past (the worker can't send them) so they don't crowd the list", async () => {
+    const f = await seed();
+    await addRun(prisma, f, { invoiceNumber: "INV-STUCK", stepId: f.stepIds.named, status: "active", sendInMs: -3 * DAY_MS });
+    const real = await addRun(prisma, f, { invoiceNumber: "INV-REAL", stepId: f.stepIds.named, status: "active", sendInMs: DAY_MS });
+
+    const result = await repo.list(f.businessId, UNTIL, 1);
+
+    expect(result.items.map((i) => i.runId)).toEqual([real]);
+  });
+
+  it("leaves out SMS-only steps (Coming up lists emails)", async () => {
+    const f = await seed();
+    const smsStep = await prisma.sequenceStep.create({
+      data: { sequenceId: f.sequenceId, stepOrder: 4, delayDays: 20, channel: "sms", bodyTemplate: "Hi" },
+    });
+    await addRun(prisma, f, { invoiceNumber: "INV-SMS", stepId: smsStep.id, status: "active", sendInMs: DAY_MS });
+
+    expect((await repo.list(f.businessId, UNTIL, 20)).items).toEqual([]);
   });
 });

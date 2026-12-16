@@ -7,6 +7,16 @@ import type { ComingUpRepository } from "../domain/coming-up.repository";
 
 const FALLBACK_TIMEZONE = "UTC";
 
+/**
+ * How far back a due send still counts as "sending now". The worker ticks every
+ * minute, so anything older is stuck (e.g. no recipient address), not coming
+ * up, and would otherwise crowd real emails off the list.
+ */
+const DUE_GRACE_MS = 15 * 60 * 1000;
+
+/** Coming up lists emails; SMS-only steps are left out. */
+const EMAIL_CHANNELS = ["email", "email_and_sms"];
+
 const RUN_SELECT = {
   id: true,
   nextSendAt: true,
@@ -33,6 +43,7 @@ export class PrismaComingUpRepository implements ComingUpRepository {
   constructor(@Inject(PRISMA_CLIENT) private readonly prisma: PrismaClient) {}
 
   async list(businessId: string, until: Date, limit: number): Promise<ComingUp> {
+    const now = new Date();
     const [business, runs] = await Promise.all([
       this.prisma.business.findFirst({
         where: { id: businessId },
@@ -40,14 +51,17 @@ export class PrismaComingUpRepository implements ComingUpRepository {
       }),
       this.prisma.sequenceRun.findMany({
         where: {
-          // Same selection the worker sends by (message-send findRunsReadyToSend),
-          // limited to this business and the window.
+          // The worker's send rule (message-send findRunsReadyToSend: active,
+          // has a step, sendable invoice), limited to this business, the
+          // window, and steps that send an email.
           status: SEQUENCE_RUN_STATUSES.ACTIVE,
-          nextSendAt: { lte: until },
-          currentStepId: { not: null },
+          nextSendAt: { gte: new Date(now.getTime() - DUE_GRACE_MS), lte: until },
+          currentStep: { channel: { in: EMAIL_CHANNELS } },
           invoice: { businessId, ...sendableInvoiceWhere() },
           // The worker skips the first email of a run started with "Send by
-          // email" unchecked (firstStepSkip, no message sent yet): not coming up.
+          // email" unchecked (firstStepSkip, no message sent yet), so that email
+          // is left out. The run's next step shows once the worker has advanced
+          // it (on its next tick, as the skipped step is normally due now).
           // Spelled out because firstStepSkip is usually NULL, and SQL's
           // NOT (NULL AND ...) would drop those runs too.
           OR: [
@@ -63,7 +77,6 @@ export class PrismaComingUpRepository implements ComingUpRepository {
       }),
     ]);
 
-    const now = new Date();
     return {
       timezone: business?.timezone ?? FALLBACK_TIMEZONE,
       items: runs.flatMap((run) => toDomain(run, now) ?? []),
