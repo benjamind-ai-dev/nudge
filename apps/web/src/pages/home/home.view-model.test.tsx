@@ -623,13 +623,33 @@ describe("useHomeViewModel", () => {
         expect(result.current.replySheet.note).toBe("Couldn't mark it handled. Try again.");
       });
 
-      it("can't be closed while saving, so a late answer can't land on another reply", () => {
-        needsYou = ok({ items: [reply], total: 1, isNewAccount: false });
-        markHandled.isPending = true;
+      it("closes even while saving; a late answer never lands on the reply opened next", async () => {
+        const other = { ...reply, id: "msg-other", invoiceId: "inv-other", replyText: "Other" };
+        needsYou = ok({ items: [reply, other], total: 2, isNewAccount: false });
+        let fail!: (e: unknown) => void;
+        markHandled.mutateAsync.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
         const { result } = renderHook(() => useHomeViewModel());
         act(() => result.current.needsYou.onOpenReply("msg-reply"));
+        let saving!: Promise<void>;
+        act(() => {
+          saving = result.current.replySheet.onMarkHandled();
+        });
         act(() => result.current.replySheet.onClose());
-        expect(result.current.replySheet.isOpen).toBe(true);
+        expect(result.current.replySheet.isOpen).toBe(false);
+
+        act(() => result.current.needsYou.onOpenReply("msg-other"));
+        await act(async () => {
+          fail(new ApiError("boom", 500));
+          await saving;
+        });
+        expect(result.current.replySheet).toMatchObject({ isOpen: true, text: "Other", note: null });
+      });
+
+      it("treats a reply of only blank space as no text", () => {
+        needsYou = ok({ items: [{ ...reply, replyText: "\n\n  " }], total: 1, isNewAccount: false });
+        const { result } = renderHook(() => useHomeViewModel());
+        act(() => result.current.needsYou.onOpenReply("msg-reply"));
+        expect(result.current.replySheet.text).toBe("");
       });
 
       it("closes without saving", () => {

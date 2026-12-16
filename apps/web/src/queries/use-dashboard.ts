@@ -85,8 +85,9 @@ export function useMarkNeedsYouHandled() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: markNeedsYouHandled,
-    // Refresh on success and on 409 (something newer came in): either way the list changed.
-    onSettled: () => qc.invalidateQueries({ queryKey: ["dashboard", "needs-you"] }),
+    // Success already refreshes the list (user-query-provider's MutationCache);
+    // a 409 means something newer came in, so refresh then too.
+    onError: () => qc.invalidateQueries({ queryKey: ["dashboard", "needs-you"] }),
   });
 }
 

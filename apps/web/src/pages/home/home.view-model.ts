@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useUser } from "@clerk/clerk-react";
 import { useActiveBusinessId } from "../../lib/hooks/use-active-business-id";
 import { useNow } from "../../lib/hooks/use-now";
@@ -387,10 +387,13 @@ export function useHomeViewModel() {
     },
     [items],
   );
-  // Not while saving: the answer must land on the reply it was for.
-  const onCloseReply = useCallback(() => {
-    if (!markHandled.isPending) setOpenReply(null);
-  }, [markHandled.isPending]);
+  // Always closable, even mid-save (a request can hang); a late answer checks
+  // this and only touches the sheet if it's still on the reply it was for.
+  const openReplyIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    openReplyIdRef.current = openReply?.id ?? null;
+  }, [openReply]);
+  const onCloseReply = useCallback(() => setOpenReply(null), []);
 
   // The reply the sheet shows: the one opened, or the newer one that replaced it on that invoice.
   const replyInList = useMemo(
@@ -434,21 +437,26 @@ export function useHomeViewModel() {
     setReplyNote(null);
     const savingId = shownReply.id;
     const result = await handle(savingId, openReply.repliedAt);
-    if (result === "changed" && !replyInList) {
+    // Closed (or moved to another reply) while saving: the answer is the list's business now.
+    if (openReplyIdRef.current !== savingId) return;
+    if (result === "done") {
+      setOpenReply(null);
+    } else if (result === "changed" && !replyInList) {
       // A kept copy past the list's cut can't show the newer text: back to the list.
-      setOpenReply((current) => (current?.id === savingId ? null : current));
+      setOpenReply(null);
       setRowError(CHANGED_ROW_NOTE);
-      return;
+    } else {
+      setReplyNote(result === "changed" ? CHANGED_NOTE : FAILED_NOTE);
     }
-    // Apply the answer only to the reply it was for.
-    setOpenReply((current) => (current?.id === savingId && result === "done" ? null : current));
-    if (result !== "done") setReplyNote(result === "changed" ? CHANGED_NOTE : FAILED_NOTE);
   }, [handle, openReply, replyChanged, replyInList, shownReply]);
 
   const onReconnect = useCallback(async () => {
     const row = items.find((i) => i.type === "disconnected");
     const rowProvider = row?.type === "disconnected" ? row.provider : provider;
-    if (rowProvider !== "quickbooks" && rowProvider !== "xero") return;
+    if (rowProvider !== "quickbooks" && rowProvider !== "xero") {
+      setRowError(RECONNECT_FAILED_NOTE);
+      return;
+    }
     setRowError(null);
     try {
       const { oauthUrl } = await authorize.mutateAsync({ businessId, provider: rowProvider });
@@ -475,7 +483,8 @@ export function useHomeViewModel() {
     return {
       title: `Reply · ${reply.customerName}${invoice}`,
       meta: reply.customerEmail ? `To your email to ${reply.customerEmail} · ${when}` : when,
-      text: reply.replyText,
+      // Blank space only counts as no text, as in the row's snippet.
+      text: reply.replyText.trim() ? reply.replyText : "",
       stoppedNote: `Nudge stopped the follow-up for ${reply.customerName} when they replied.`,
       mailto: reply.customerEmail ? mailtoFor(reply.customerEmail, reply.invoiceNumber) : null,
     };
