@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@clerk/clerk-react", () => ({ useAuth: vi.fn() }));
 
 import { useAuth } from "@clerk/clerk-react";
-import { UserQueryProvider } from "./user-query-provider";
+import { makeQueryClient, UserQueryProvider } from "./user-query-provider";
 
 /** Clerk's userId: undefined while loading, null when signed out, else the user. */
 function session(userId: string | null | undefined) {
@@ -157,5 +157,16 @@ describe("UserQueryProvider (RD-18): one query cache per signed-in user", () => 
     rerender(<App tick={2} />);
     expect(pageText()).toBe("user_a's invoices");
     expect(fetchInvoices).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("makeQueryClient", () => {
+  it("refreshes Home's 'Needs you' after any change saved anywhere (follow-ups, sequences, …)", async () => {
+    const client = makeQueryClient();
+    client.setQueryData(["dashboard", "needs-you", "biz-1", 20], { total: 5 });
+    client.setQueryData(["invoices"], "kept");
+    await client.getMutationCache().build(client, { mutationFn: async () => "ok" }).execute(undefined);
+    expect(client.getQueryState(["dashboard", "needs-you", "biz-1", 20])?.isInvalidated).toBe(true);
+    expect(client.getQueryState(["invoices"])?.isInvalidated).toBe(false);
   });
 });

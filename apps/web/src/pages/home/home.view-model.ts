@@ -393,6 +393,10 @@ export function useHomeViewModel() {
   }, [markHandled.isPending]);
 
   // The reply the sheet shows: the one opened, or the newer one that replaced it on that invoice.
+  const replyInList = useMemo(
+    () => openReply !== null && items.some((i) => i.type === "reply" && i.invoiceId === openReply.invoiceId),
+    [items, openReply],
+  );
   const shownReply = useMemo(() => {
     if (!openReply) return undefined;
     const replies = items.filter((i): i is ReplyItem => i.type === "reply");
@@ -430,10 +434,16 @@ export function useHomeViewModel() {
     setReplyNote(null);
     const savingId = shownReply.id;
     const result = await handle(savingId, openReply.repliedAt);
+    if (result === "changed" && !replyInList) {
+      // A kept copy past the list's cut can't show the newer text: back to the list.
+      setOpenReply((current) => (current?.id === savingId ? null : current));
+      setRowError(CHANGED_ROW_NOTE);
+      return;
+    }
     // Apply the answer only to the reply it was for.
     setOpenReply((current) => (current?.id === savingId && result === "done" ? null : current));
     if (result !== "done") setReplyNote(result === "changed" ? CHANGED_NOTE : FAILED_NOTE);
-  }, [handle, openReply, replyChanged, shownReply]);
+  }, [handle, openReply, replyChanged, replyInList, shownReply]);
 
   const onReconnect = useCallback(async () => {
     const row = items.find((i) => i.type === "disconnected");

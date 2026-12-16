@@ -74,9 +74,9 @@ export function useNeedsYou(businessId: string, { poll = false }: { poll?: boole
     queryFn: ({ signal }) =>
       getNeedsYou({ businessId, limit: NEEDS_YOU_LIMIT }, { signal }).then((r) => r.data),
     enabled: Boolean(businessId),
-    // A heavy query the sidebar reads on every page: re-fetched at most every
-    // 30s on navigation; Home's minute poll keeps it fresh while it's open.
-    staleTime: 30_000,
+    // The app default staleTime (30s): a heavy query the sidebar reads on every
+    // page. Every saved change refreshes it (user-query-provider's
+    // MutationCache); Home's minute poll catches replies and alerts.
     refetchInterval: poll ? 60_000 : false,
   });
 }

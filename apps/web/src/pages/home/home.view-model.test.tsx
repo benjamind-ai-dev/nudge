@@ -556,6 +556,21 @@ describe("useHomeViewModel", () => {
         expect(result.current.replySheet).toMatchObject({ isOpen: true, text: reply.replyText, note: null });
       });
 
+      it("closes and says the list was refreshed when a reply past the first 20 changed (409)", async () => {
+        needsYou = ok({ items: [reply], total: 1, isNewAccount: false });
+        markHandled.mutateAsync.mockRejectedValueOnce(new ApiError("changed", 409));
+        const { result, rerender } = renderHook(() => useHomeViewModel());
+        act(() => result.current.needsYou.onOpenReply("msg-reply"));
+        const others = Array.from({ length: 20 }, (_, i) => ({ ...all[5], id: `d-${i}`, invoiceId: `inv-d-${i}` }));
+        needsYou = ok({ items: others, total: 21, isNewAccount: false });
+        rerender();
+
+        // The sheet shows a kept copy; it can't load the newer text, so it hands back to the list.
+        await act(() => result.current.replySheet.onMarkHandled());
+        expect(result.current.replySheet.isOpen).toBe(false);
+        expect(result.current.needsYou.actionError).toBe("Something new came in, so the list was refreshed.");
+      });
+
       it("doesn't reopen by itself after the open reply left the list", () => {
         needsYou = ok({ items: [reply], total: 1, isNewAccount: false });
         const { result, rerender } = renderHook(() => useHomeViewModel());
