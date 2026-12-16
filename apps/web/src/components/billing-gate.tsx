@@ -1,5 +1,6 @@
 import { Navigate, Outlet } from "react-router";
 import { useBillingStatus } from "../queries/use-billing";
+import { PageLoader } from "./common/page-loader";
 
 /**
  * Gates the in-app routes behind an active subscription. Wraps the app shell
@@ -13,11 +14,7 @@ export function BillingGate() {
   const { data, isLoading, isError } = useBillingStatus();
 
   if (isLoading) {
-    return (
-      <div className="flex h-screen items-center justify-center">
-        <div className="h-8 w-8 animate-spin rounded-full border-4 border-gray-200 border-t-gray-600" />
-      </div>
-    );
+    return <PageLoader />;
   }
 
   // On error, don't hard-lock the user out of the app on a transient blip.

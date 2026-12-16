@@ -1,8 +1,10 @@
 import { AlertCircle, BookOpen, Building2, Info, Loader2 } from "lucide-react";
-import { cn } from "../../lib/utils";
 import { OnboardingBrandPanel } from "../../components/onboarding-brand-panel";
+import { Logo } from "../../components/logo";
 import { ProviderCard } from "../../components/provider-card";
 import { Input } from "../../components/ui/input";
+import { NativeSelect } from "../../components/ui/native-select";
+import { Textarea } from "../../components/ui/textarea";
 import { Label } from "../../components/ui/label";
 import { Button } from "../../components/ui/button";
 import { useOnboardingViewModel } from "./onboarding.view-model";
@@ -18,7 +20,7 @@ function FieldLabel({ htmlFor, children }: FieldLabelProps) {
   return (
     <Label
       htmlFor={htmlFor}
-      className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
+      className="mb-1.5 font-mono text-[11px] font-normal uppercase tracking-wider text-muted-foreground"
     >
       {children}
     </Label>
@@ -62,18 +64,18 @@ export function OnboardingPage() {
       <OnboardingBrandPanel />
 
       <main className="flex flex-1 flex-col items-center justify-center px-6 py-12 md:px-12">
-        {/* Widened from 520px → 600px so inputs have more breathing room */}
         <div className="box-border w-full max-w-[600px]">
+          <Logo className="mb-8 block md:hidden" />
           {/* Resume banner */}
           {vm.isResume && (
-            <div className="mb-4 flex items-start gap-2 rounded-md border border-accent bg-accent px-4 py-3 text-[13px] text-accent-foreground">
+            <div className="mb-4 flex items-start gap-2 rounded-md bg-tag-info-bg px-4 py-3 text-[13px] text-tag-info">
               <Info className="mt-0.5 h-4 w-4 shrink-0" />
               Your business is saved. Finish connecting your books to continue.
             </div>
           )}
 
           {/* Headline */}
-          <h1 className="text-[28px] font-semibold text-foreground">
+          <h1 className="text-[26px] font-medium leading-tight text-foreground">
             Tell us about your business.
           </h1>
           <p className="mt-2 text-[14px] text-muted-foreground">
@@ -82,7 +84,7 @@ export function OnboardingPage() {
 
           {/* Global submit error */}
           {vm.submitError && (
-            <div className="mt-4 rounded-md border border-destructive/20 bg-destructive/5 px-4 py-3 text-[13px] text-destructive">
+            <div role="alert" className="mt-4 rounded-md bg-tag-problem-bg px-4 py-3 text-[13px] text-tag-problem">
               {vm.submitError}
             </div>
           )}
@@ -155,7 +157,7 @@ export function OnboardingPage() {
             {/* Timezone */}
             <div>
               <FieldLabel htmlFor="timezone">Timezone</FieldLabel>
-              <select
+              <NativeSelect
                 id="timezone"
                 value={vm.timezone}
                 onChange={(e) => {
@@ -163,17 +165,15 @@ export function OnboardingPage() {
                   vm.markTouched("timezone");
                 }}
                 onBlur={() => vm.markTouched("timezone")}
-                className={cn(
-                  "h-11 w-full rounded-md border border-input bg-transparent px-3 text-sm text-foreground outline-none transition-colors focus:border-ring focus:ring-1 focus:ring-ring cursor-pointer appearance-none",
-                  vm.errors.timezone && "border-destructive focus:border-destructive focus:ring-destructive",
-                )}
+                aria-invalid={Boolean(vm.errors.timezone)}
+                className="h-11"
               >
                 {vm.timezones.map((tz) => (
                   <option key={tz.value} value={tz.value}>
                     {tz.label}
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
               <FieldHelper
                 error={vm.errors.timezone}
                 hint="Used to decide when reminders go out."
@@ -193,13 +193,13 @@ export function OnboardingPage() {
               </Button>
               {vm.signatureOpen && (
                 <div className="mt-2">
-                  <textarea
+                  <Textarea
                     id="emailSignature"
                     value={vm.emailSignature}
                     onChange={(e) => vm.setEmailSignature(e.target.value)}
                     placeholder={"Best regards,\nJane Smith\nAcme Plumbing Co."}
                     rows={4}
-                    className="box-border w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm text-foreground outline-none transition-colors focus:border-ring focus:ring-1 focus:ring-ring placeholder:text-muted-foreground"
+                    aria-label="Email signature"
                   />
                 </div>
               )}
@@ -208,7 +208,7 @@ export function OnboardingPage() {
 
           {/* Connect section */}
           <div className="mt-6 border-t border-border pt-5">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
               Connect your books
             </p>
             <p className="mt-1 text-[13px] text-muted-foreground">
@@ -227,7 +227,7 @@ export function OnboardingPage() {
                 provider="quickbooks"
                 name="QuickBooks Online"
                 description="Most US small businesses use this."
-                logo={<BookOpen className="h-6 w-6 text-[#10B981]" />}
+                logo={<BookOpen className="h-6 w-6 text-success" />}
                 selected={vm.provider === "quickbooks"}
                 onSelect={(p) => {
                   vm.setProvider(p);

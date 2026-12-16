@@ -29,24 +29,21 @@ export function PlanCard({ data, selected, isLoading, disabled, onChoose }: Plan
     <Card
       className={cn(
         "relative gap-0 py-0",
-        featured ? "border-2 border-primary ring-1 ring-primary" : "",
+        featured && "border-primary",
       )}
     >
       {featured && (
-        <Badge
-          variant="default"
-          className="absolute -top-3 right-6 rounded-full px-3 py-1 text-[11px] font-semibold uppercase tracking-wide"
-        >
+        <Badge className="absolute -top-2.5 right-6 rounded-full bg-primary px-2.5 py-0.5 font-mono text-[10.5px] font-normal uppercase tracking-wider text-primary-foreground">
           Most popular
         </Badge>
       )}
 
       <CardContent className="flex flex-1 flex-col px-6 py-6">
-        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
           {name}
         </p>
         <div className="mt-2 flex items-baseline gap-1">
-          <span className="text-4xl font-semibold tabular-nums text-foreground">
+          <span className="font-mono text-4xl tabular-nums text-foreground">
             {priceLabel}
           </span>
           <span className="text-sm text-muted-foreground">/mo</span>

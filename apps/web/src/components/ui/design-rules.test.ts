@@ -38,6 +38,20 @@ const SHARED_FILES = [
   path.join(SRC, "components/settings/sync-data-card.tsx"),
 ];
 
+// RD-17 part 2: what a new customer sees between sign-up and the app.
+const ONBOARDING_FILES = [
+  "pages/onboarding/onboarding.page.tsx",
+  "pages/onboarding-billing/onboarding-billing.page.tsx",
+  "pages/onboarding-complete/onboarding-complete.page.tsx",
+  "components/plan-card.tsx",
+  "components/provider-card.tsx",
+  "components/protected-route.tsx",
+  "components/billing-gate.tsx",
+  "components/billing-paywall-gate.tsx",
+  "components/onboarding-gate.tsx",
+  "components/connection-gate.tsx",
+].map((file) => path.join(SRC, file));
+
 const RAW_PALETTE =
   /\b(?:bg|text|border(?:-[xytrbl])?|ring|fill|stroke|from|via|to|outline|decoration|divide|caret|accent|placeholder|shadow)-(?:(?:black|white|slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)\b|\[(?:#|rgb|hsl|oklch))/;
 const SHADOW = /(?<![\w-])(?:drop-)?shadow(?:-(?!none\b)[\w[]|(?![\w-]))/;
@@ -78,8 +92,14 @@ describe("design rules", () => {
     expect(offenders(SHARED_FILES, RAW_PALETTE)).toEqual([]);
   });
 
+  it("onboarding pages and gates use no shadows, no bold, only tokens (RD-17)", () => {
+    expect(offenders(ONBOARDING_FILES, SHADOW)).toEqual([]);
+    expect(offenders(ONBOARDING_FILES, BOLD)).toEqual([]);
+    expect(offenders(ONBOARDING_FILES, RAW_PALETTE)).toEqual([]);
+  });
+
   it("fields sit on the white field token", () => {
-    for (const name of ["input.tsx", "textarea.tsx", "select.tsx"]) {
+    for (const name of ["input.tsx", "textarea.tsx", "select.tsx", "native-select.tsx"]) {
       const source = readFileSync(path.join(SRC, "components/ui", name), "utf8");
       expect(source, name).toContain("bg-field");
     }

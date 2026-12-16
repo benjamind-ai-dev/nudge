@@ -33,18 +33,18 @@ export function ProviderCard({
       className={cn(
         "flex flex-1 cursor-pointer flex-row items-center gap-3 rounded-md py-3 px-3 text-left transition-colors",
         selected
-          ? "border-2 border-primary bg-accent"
-          : "border-border bg-card hover:bg-muted",
+          ? "border-primary bg-selected"
+          : "border-border bg-card hover:bg-selected/60",
       )}
     >
       {/* Radio circle */}
       <span
         className={cn(
-          "flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2",
-          selected ? "border-primary bg-primary" : "border-border bg-card",
+          "flex h-4 w-4 shrink-0 items-center justify-center rounded-full border",
+          selected ? "border-primary bg-primary" : "border-input bg-field",
         )}
       >
-        {selected && <span className="h-1.5 w-1.5 rounded-full bg-white" />}
+        {selected && <span className="h-1.5 w-1.5 rounded-full bg-primary-foreground" />}
       </span>
 
       {/* Logo */}
@@ -54,7 +54,7 @@ export function ProviderCard({
 
       {/* Text */}
       <span className="flex flex-col">
-        <span className="text-[15px] font-semibold text-foreground">{name}</span>
+        <span className="text-[15px] text-foreground">{name}</span>
         <span className="text-xs text-muted-foreground">{description}</span>
       </span>
     </Card>
