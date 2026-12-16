@@ -50,6 +50,10 @@ const ONBOARDING_FILES = [
   "components/billing-paywall-gate.tsx",
   "components/onboarding-gate.tsx",
   "components/connection-gate.tsx",
+  // shown on those pages
+  "components/onboarding-brand-panel.tsx",
+  "components/logo.tsx",
+  "components/back-to-marketing-link.tsx",
 ].map((file) => path.join(SRC, file));
 
 const RAW_PALETTE =

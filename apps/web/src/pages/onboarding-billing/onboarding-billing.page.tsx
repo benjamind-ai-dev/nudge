@@ -12,7 +12,7 @@ export function OnboardingBillingPage() {
       <OnboardingBrandPanel />
 
       <main className="flex flex-1 flex-col px-6 py-8 md:px-12">
-        <Logo className="md:hidden" />
+        <Logo className="mb-8 block md:hidden" />
         <BackToMarketingLink />
 
         <div className="flex flex-1 flex-col items-center justify-center py-8">

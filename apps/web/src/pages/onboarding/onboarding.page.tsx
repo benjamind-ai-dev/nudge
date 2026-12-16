@@ -200,6 +200,7 @@ export function OnboardingPage() {
                     placeholder={"Best regards,\nJane Smith\nAcme Plumbing Co."}
                     rows={4}
                     aria-label="Email signature"
+                    className="min-h-24 field-sizing-fixed"
                   />
                 </div>
               )}
