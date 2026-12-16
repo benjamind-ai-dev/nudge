@@ -186,6 +186,19 @@ describe("PrismaComingUpRepository (integration)", () => {
     expect(result.items[2]).toMatchObject({ emailName: "Alert to you", isOwnerAlert: true });
   });
 
+  it("numbers a reminder by customer emails only, skipping owner alerts", async () => {
+    const f = await seed();
+    // Steps: 1 email, 2 email, 3 owner alert, 4 email (no saved email): the 3rd customer email.
+    const afterAlert = await prisma.sequenceStep.create({
+      data: { sequenceId: f.sequenceId, stepOrder: 4, delayDays: 21, channel: "email", bodyTemplate: "Hi" },
+    });
+    const run = await addRun(prisma, f, { invoiceNumber: "INV-R3", stepId: afterAlert.id, status: "active", sendInMs: HOUR_MS });
+
+    const result = await repo.list(f.businessId, UNTIL, 20);
+
+    expect(result.items.find((i) => i.runId === run)?.emailName).toBe("Reminder 3");
+  });
+
   it("leaves out runs the worker is holding: disconnected books or an unpaid account", async () => {
     const disconnected = await seed({ connected: false });
     await addRun(prisma, disconnected, { invoiceNumber: "INV-HELD", stepId: disconnected.stepIds.named, status: "active", sendInMs: DAY_MS });

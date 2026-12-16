@@ -32,6 +32,8 @@ const RUN_SELECT = {
       stepOrder: true,
       isOwnerAlert: true,
       template: { select: { name: true } },
+      // The follow-up's customer emails, to number a reminder without counting owner alerts.
+      sequence: { select: { steps: { where: { isOwnerAlert: false }, select: { stepOrder: true } } } },
     },
   },
 } satisfies Prisma.SequenceRunSelect;
@@ -84,6 +86,13 @@ export class PrismaComingUpRepository implements ComingUpRepository {
   }
 }
 
+/** A readable name for a step with no saved email: "Reminder 2" counts customer emails only. */
+function fallbackName(step: NonNullable<RunRow["currentStep"]>): string {
+  if (step.isOwnerAlert) return "Alert to you";
+  const nth = step.sequence.steps.filter((s) => s.stepOrder <= step.stepOrder).length;
+  return `Reminder ${nth}`;
+}
+
 function toDomain(run: RunRow, now: Date): ComingUpItem | null {
   // Both are guaranteed by the where clause; skip defensively.
   if (!run.currentStep || !run.nextSendAt) return null;
@@ -95,11 +104,7 @@ function toDomain(run: RunRow, now: Date): ComingUpItem | null {
     invoiceId: run.invoice.id,
     invoiceNumber: run.invoice.invoiceNumber,
     customerName: run.invoice.customer.companyName,
-    // A step with no saved email gets a readable name. Its number is the step's
-    // place in the follow-up, the same number the follow-up timeline shows.
-    emailName:
-      run.currentStep.template?.name ??
-      (run.currentStep.isOwnerAlert ? "Alert to you" : `Reminder ${run.currentStep.stepOrder}`),
+    emailName: run.currentStep.template?.name ?? fallbackName(run.currentStep),
     isOwnerAlert: run.currentStep.isOwnerAlert,
     sendAt: sendAt.toISOString(),
   };
