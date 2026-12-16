@@ -1,16 +1,10 @@
 import { Skeleton } from "@/components/ui/skeleton";
+import type { OwedPart } from "../../pages/home/home.view-model";
 import { Panel, SectionError, SectionLabel } from "@/components/common/section";
 import { cn } from "@/lib/utils";
 
-export interface OwedPartView {
-  key: "followingUp" | "notFollowedUp" | "notDue";
-  label: string;
-  cents: number;
-  amountLabel: string;
-  isProblem: boolean;
-}
 
-const BAR_COLOR: Record<OwedPartView["key"], string> = {
+const BAR_COLOR: Record<OwedPart["key"], string> = {
   followingUp: "bg-bar-following",
   notFollowedUp: "bg-bar-overdue",
   notDue: "bg-bar-not-due",
@@ -18,7 +12,7 @@ const BAR_COLOR: Record<OwedPartView["key"], string> = {
 
 interface OwedToYouCardProps {
   totalLabel: string;
-  parts: OwedPartView[];
+  parts: OwedPart[];
   isEmpty: boolean;
   isLoading: boolean;
   isError: boolean;

@@ -46,6 +46,7 @@ export function useInvoiceBuckets(businessId: string) {
     queryKey: ["invoices", "buckets", businessId],
     queryFn: ({ signal }) => getInvoiceBuckets(businessId, { signal }).then((r) => r.data),
     enabled: Boolean(businessId),
-    staleTime: 30_000,
+    // Refetch whenever Home opens: follow-ups are started and stopped on other pages.
+    staleTime: 0,
   });
 }

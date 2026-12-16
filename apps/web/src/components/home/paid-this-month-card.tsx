@@ -1,15 +1,11 @@
 import { Skeleton } from "@/components/ui/skeleton";
+import type { PaidRow } from "../../pages/home/home.view-model";
 import { Panel, SectionError, SectionLabel } from "@/components/common/section";
 
-export interface PaidRowView {
-  id: string;
-  customerName: string;
-  amountLabel: string;
-}
 
 interface PaidThisMonthCardProps {
   totalLabel: string;
-  rows: PaidRowView[];
+  rows: PaidRow[];
   isLoading: boolean;
   isError: boolean;
   onRetry: () => void;

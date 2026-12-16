@@ -49,7 +49,8 @@ export function useComingUp(businessId: string, limit = 10) {
     queryKey: dashboardKeys.comingUp(businessId, limit),
     queryFn: ({ signal }) => getComingUp({ businessId, limit }, { signal }).then((r) => r.data),
     enabled: Boolean(businessId),
-    staleTime: 30_000,
+    // Refetch whenever Home opens: follow-ups are started and stopped on other pages.
+    staleTime: 0,
   });
 }
 
@@ -62,6 +63,8 @@ export function useTriggerSync() {
       // Sync is async on the worker; refresh dashboard data so a quick sync
       // surfaces without a manual reload.
       qc.invalidateQueries({ queryKey: ["dashboard"] });
+      // Home's "Owed to you" reads the invoice buckets.
+      qc.invalidateQueries({ queryKey: ["invoices"] });
     },
   });
 }

@@ -1,16 +1,11 @@
 import { Card } from "@/components/ui/card";
+import type { ComingUpRow } from "../../pages/home/home.view-model";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SectionError, SectionLabel } from "@/components/common/section";
 
-export interface ComingUpRowView {
-  id: string;
-  title: string;
-  invoiceLabel: string | null;
-  whenLabel: string;
-}
 
 interface ComingUpListProps {
-  rows: ComingUpRowView[];
+  rows: ComingUpRow[];
   /** More sends are scheduled than the rows shown. */
   hasMore: boolean;
   isLoading: boolean;

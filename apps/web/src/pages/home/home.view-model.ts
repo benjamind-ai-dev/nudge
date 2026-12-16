@@ -74,18 +74,21 @@ function zonedParts(date: Date, timeZone: string) {
   };
 }
 
-function dayAfter(date: Date): Date {
-  return new Date(date.getTime() + 24 * 60 * 60 * 1000);
+/** The calendar day after `dayKey` ("YYYY-MM-DD"), safe across daylight-saving changes. */
+function nextDayKey(dayKey: string): string {
+  const [y, m, d] = dayKey.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
 }
 
 /** "Now", "Today 14:00", "Tomorrow 9:00" or "Sat 9:30", in the business's time zone. */
 export function describeSendTime(sendAt: Date, now: Date, timeZone: string): string {
   if (sendAt.getTime() - now.getTime() <= NOW_WINDOW_MS) return "Now";
   const send = zonedParts(sendAt, timeZone);
-  if (send.dayKey === zonedParts(now, timeZone).dayKey) return `Today ${send.time}`;
-  if (send.dayKey === zonedParts(dayAfter(now), timeZone).dayKey) return `Tomorrow ${send.time}`;
+  const today = zonedParts(now, timeZone);
+  if (send.dayKey === today.dayKey) return `Today ${send.time}`;
+  if (send.dayKey === nextDayKey(today.dayKey)) return `Tomorrow ${send.time}`;
   // The window is 7 days, so today's weekday can only mean next week.
-  if (send.weekday === zonedParts(now, timeZone).weekday) return `Next ${send.weekday} ${send.time}`;
+  if (send.weekday === today.weekday) return `Next ${send.weekday} ${send.time}`;
   return `${send.weekday} ${send.time}`;
 }
 

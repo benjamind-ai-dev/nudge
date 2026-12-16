@@ -30,9 +30,11 @@ export class PrismaRecentWinsRepository implements RecentWinsRepository {
         i.paid_at         AS paid_at
       FROM invoices  i
       JOIN customers c ON c.id = i.customer_id
-      -- Same invoices and the same money as the "recovered this month" total
-      -- (amount_paid_cents where paid_at is set), so Home's rows match its header.
+      -- The money actually paid (amount_paid_cents, like the "recovered" total),
+      -- on invoices that are still paid: paid_at is never cleared, so a paid
+      -- invoice later voided or reopened keeps it and must not show as a win.
       WHERE i.business_id = ${businessId}::uuid
+        AND i.status = 'paid'
         AND i.paid_at IS NOT NULL
         AND i.amount_paid_cents > 0
       ORDER BY i.paid_at DESC

@@ -1,6 +1,6 @@
 import { renderHook } from "@testing-library/react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { useHomeViewModel } from "./home.view-model";
+import { describeSendTime, useHomeViewModel } from "./home.view-model";
 import type { ComingUp, ComingUpItem, DashboardSummary, RecentWinItem } from "../../api/dashboard.api";
 import type { InvoiceBucketTotals } from "../../api/invoices.api";
 
@@ -160,6 +160,16 @@ describe("useHomeViewModel", () => {
         ["sat", "Sat 9:30"],
         ["nextWed", "Next Wed 9:00"],
       ]);
+    });
+
+    it("knows tomorrow across a daylight-saving change", () => {
+      // Sat 7 Mar 2026, 23:30 in New York; clocks spring forward that night (a 23-hour Sunday).
+      const satNight = new Date("2026-03-08T04:30:00Z");
+      expect(describeSendTime(new Date("2026-03-08T13:00:00Z"), satNight, TZ)).toBe("Tomorrow 9:00");
+      expect(describeSendTime(new Date("2026-03-09T13:00:00Z"), satNight, TZ)).toBe("Mon 9:00");
+      // Sat 31 Oct 2026, 23:30: clocks fall back that night (a 25-hour Sunday).
+      const fallBack = new Date("2026-11-01T03:30:00Z");
+      expect(describeSendTime(new Date("2026-11-01T14:00:00Z"), fallBack, TZ)).toBe("Tomorrow 9:00");
     });
 
     it("shows 10 and says when more are scheduled", () => {

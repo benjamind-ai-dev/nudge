@@ -76,12 +76,13 @@ describe("PrismaRecentWinsRepository (integration)", () => {
     await prisma.$disconnect();
   });
 
-  it("shows the money actually paid, on the same invoices the 'recovered' total counts, newest first", async () => {
+  it("shows the money actually paid on invoices that are still paid, newest first", async () => {
     // Closed with $900 paid + $100 credit: the win is $900, like the recovered total.
     await addInvoice(businessId, { number: "INV-CREDIT", status: "paid", amountCents: 100_000, amountPaidCents: 90_000, paidDaysAgo: 1 });
     await addInvoice(businessId, { number: "INV-FULL", status: "paid", amountCents: 50_000, amountPaidCents: 50_000, paidDaysAgo: 2 });
-    // Paid date set but the status moved on (e.g. reopened): the total counts it, so the list does too.
-    await addInvoice(businessId, { number: "INV-OTHER", status: "open", amountCents: 30_000, amountPaidCents: 12_000, paidDaysAgo: 3 });
+    // Paid, then voided or reopened in QuickBooks: paid_at stays set, but it is no longer a win.
+    await addInvoice(businessId, { number: "INV-VOIDED", status: "voided", amountCents: 30_000, amountPaidCents: 30_000, paidDaysAgo: 1 });
+    await addInvoice(businessId, { number: "INV-REOPENED", status: "open", amountCents: 30_000, amountPaidCents: 12_000, paidDaysAgo: 3 });
     // Never paid: not a win.
     await addInvoice(businessId, { number: "INV-UNPAID", status: "overdue", amountCents: 70_000, amountPaidCents: 0, paidDaysAgo: null });
     // Another business's payment: never shown.
@@ -92,7 +93,6 @@ describe("PrismaRecentWinsRepository (integration)", () => {
     expect(wins.map((w) => [w.invoiceNumber, w.amountCents])).toEqual([
       ["INV-CREDIT", 90_000],
       ["INV-FULL", 50_000],
-      ["INV-OTHER", 12_000],
     ]);
   });
 });
