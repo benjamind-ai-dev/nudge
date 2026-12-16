@@ -5,13 +5,11 @@ import type { ReactNode } from "react";
 import type { BusinessWithConnections } from "../api/businesses.api";
 
 vi.mock("@clerk/clerk-react", () => ({ useUser: vi.fn(), useClerk: vi.fn() }));
-vi.mock("../queries/use-session", () => ({ useClearServerCache: vi.fn() }));
 vi.mock("../queries/use-businesses", () => ({ useBusinesses: vi.fn() }));
 vi.mock("../lib/hooks/use-active-business-id", () => ({ useActiveBusinessId: vi.fn() }));
 vi.mock("../lib/hooks/use-now", () => ({ useNow: vi.fn() }));
 
 import { useClerk, useUser } from "@clerk/clerk-react";
-import { useClearServerCache } from "../queries/use-session";
 import { useBusinesses } from "../queries/use-businesses";
 import { useActiveBusinessId } from "../lib/hooks/use-active-business-id";
 import { useNow } from "../lib/hooks/use-now";
@@ -212,22 +210,15 @@ describe("useAppLayoutViewModel — sign out (RD-18)", () => {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <MemoryRouter initialEntries={["/dashboard"]}>{children}</MemoryRouter>
   );
-  const calls: string[] = [];
   const signOut = vi.fn();
-  const clearCache = vi.fn(() => calls.push("clearCache"));
 
   beforeEach(() => {
-    calls.length = 0;
-    signOut.mockReset().mockImplementation(async () => {
-      calls.push("signOut");
-    });
-    clearCache.mockClear();
+    signOut.mockReset().mockResolvedValue(undefined);
     vi.mocked(useNow).mockReturnValue(NOW);
     vi.mocked(useUser).mockReturnValue({
       user: { fullName: "Dana Owner", primaryEmailAddress: { emailAddress: "owner@northwind.test" } },
     } as unknown as ReturnType<typeof useUser>);
     vi.mocked(useClerk).mockReturnValue({ signOut } as unknown as ReturnType<typeof useClerk>);
-    vi.mocked(useClearServerCache).mockReturnValue(clearCache);
     vi.mocked(useActiveBusinessId).mockReturnValue({
       businessId: "biz-1",
       senderName: "Northwind",
@@ -239,28 +230,40 @@ describe("useAppLayoutViewModel — sign out (RD-18)", () => {
     } as unknown as ReturnType<typeof useBusinesses>);
   });
 
-  it("signs out of Clerk with a redirect to /sign-in, then drops every cached response", async () => {
+  it("asks Clerk to sign out and land on /sign-in (the cache is cleared by the root hook)", async () => {
     const { result } = renderHook(() => useAppLayoutViewModel(), { wrapper });
     await act(() => result.current.signOut());
     expect(signOut).toHaveBeenCalledWith({ redirectUrl: "/sign-in" });
-    expect(calls).toEqual(["signOut", "clearCache"]);
     expect(result.current.signOutError).toBeNull();
+  });
+
+  it("names the signed-in person in the menu, not the business", () => {
+    const { result } = renderHook(() => useAppLayoutViewModel(), { wrapper });
+    expect(result.current.userName).toBe("Dana Owner");
+    expect(result.current.accountName).toBe("Northwind Supply");
+  });
+
+  it("falls back to the email when the person has no name", () => {
+    vi.mocked(useUser).mockReturnValue({
+      user: { fullName: null, primaryEmailAddress: { emailAddress: "owner@northwind.test" } },
+    } as unknown as ReturnType<typeof useUser>);
+    const { result } = renderHook(() => useAppLayoutViewModel(), { wrapper });
+    expect(result.current.userName).toBe("owner@northwind.test");
   });
 
   it("keeps the session and the data, and says so, when Clerk fails", async () => {
     signOut.mockRejectedValueOnce(new Error("network"));
     const { result } = renderHook(() => useAppLayoutViewModel(), { wrapper });
     await act(() => result.current.signOut());
-    expect(clearCache).not.toHaveBeenCalled();
     expect(result.current.signOutError).toBe("Couldn't sign out. Try again.");
     expect(result.current.isSigningOut).toBe(false);
   });
 
-  it("forgets an old error once the menu closes", async () => {
+  it("forgets an old error when the menu opens again", async () => {
     signOut.mockRejectedValueOnce(new Error("network"));
     const { result } = renderHook(() => useAppLayoutViewModel(), { wrapper });
     await act(() => result.current.signOut());
-    act(() => result.current.clearSignOutError());
+    act(() => result.current.onMenuOpen());
     expect(result.current.signOutError).toBeNull();
   });
 

@@ -10,13 +10,13 @@ export function AppLayout() {
   return (
     <div className="min-h-screen bg-background shell:flex">
       <Topbar
-        accountName={vm.accountName}
         accountEmail={vm.accountEmail}
         accountInitials={vm.accountInitials}
         onSignOut={vm.signOut}
         isSigningOut={vm.isSigningOut}
         signOutError={vm.signOutError}
-        onCloseMenu={vm.clearSignOutError}
+        userName={vm.userName}
+        onMenuOpen={vm.onMenuOpen}
       />
       <Sidebar
         navItems={vm.navItems}
@@ -26,7 +26,8 @@ export function AppLayout() {
         onSignOut={vm.signOut}
         isSigningOut={vm.isSigningOut}
         signOutError={vm.signOutError}
-        onCloseMenu={vm.clearSignOutError}
+        userName={vm.userName}
+        onMenuOpen={vm.onMenuOpen}
       />
       {/* pb clears the phone bottom tab bar */}
       <main className="min-w-0 flex-1 pb-[100px] shell:pb-0">

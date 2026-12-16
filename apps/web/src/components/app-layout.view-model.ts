@@ -2,7 +2,6 @@ import { useCallback, useMemo, useState } from "react";
 import { useLocation } from "react-router";
 import { useClerk, useUser } from "@clerk/clerk-react";
 import { useBusinesses, type BusinessWithConnections } from "../queries/use-businesses";
-import { useClearServerCache } from "../queries/use-session";
 import { useActiveBusinessId } from "../lib/hooks/use-active-business-id";
 import { useNow } from "../lib/hooks/use-now";
 
@@ -121,13 +120,14 @@ export function useAppLayoutViewModel() {
   const accountName = business?.name ?? user?.fullName ?? "Account";
   const accountEmail = user?.primaryEmailAddress?.emailAddress ?? "";
 
-  // Sign out (RD-18): end the Clerk session, then drop every cached response so
-  // the next account on this browser never sees this one's data. Clerk owns the
-  // redirect: with no router wired into ClerkProvider it is a full page load to
-  // /sign-in, which also wipes memory. useClearCacheWhenSignedOut (App root) is
-  // the safety net if the session ends any other way.
+  // The account menu names the person who will be signed out, not the business.
+  const userName = user?.fullName || accountEmail || "Account";
+
+  // Sign out (RD-18). Clerk owns the redirect: with no router wired into
+  // ClerkProvider it is a full page load to /sign-in, which wipes memory. The
+  // cache is also cleared by useClearCacheWhenUserChanges (App root) the moment
+  // the session ends, however it ends.
   const clerk = useClerk();
-  const clearServerCache = useClearServerCache();
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
 
@@ -139,12 +139,11 @@ export function useAppLayoutViewModel() {
     } catch {
       setIsSigningOut(false);
       setSignOutError("Couldn't sign out. Try again.");
-      return;
     }
-    clearServerCache();
-  }, [clerk, clearServerCache]);
+  }, [clerk]);
 
-  const clearSignOutError = useCallback(() => setSignOutError(null), []);
+  // A failure from an earlier attempt is not news the next time the menu opens.
+  const onMenuOpen = useCallback(() => setSignOutError(null), []);
 
   return {
     navItems,
@@ -152,9 +151,10 @@ export function useAppLayoutViewModel() {
     accountName,
     accountEmail,
     accountInitials: initials(accountName),
+    userName,
     signOut,
     isSigningOut,
     signOutError,
-    clearSignOutError,
+    onMenuOpen,
   };
 }

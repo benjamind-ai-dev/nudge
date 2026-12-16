@@ -14,13 +14,14 @@ interface AccountMenuProps {
   /** The avatar (and, on desktop, the name card) that opens the menu. */
   children: ReactNode;
   triggerClassName?: string;
-  accountName: string;
+  /** The signed-in person (who "Sign out" signs out). */
+  userName: string;
   accountEmail: string;
   onSignOut: () => void;
   isSigningOut: boolean;
   signOutError: string | null;
-  /** Called when the menu closes, so an old error isn't shown next time. */
-  onClose: () => void;
+  /** Called when the menu opens, so an old error isn't shown again. */
+  onOpen: () => void;
   /** Accessible name when the trigger has no visible text (avatar only). */
   ariaLabel?: string;
   side?: "top" | "bottom";
@@ -31,18 +32,18 @@ interface AccountMenuProps {
 export function AccountMenu({
   children,
   triggerClassName,
-  accountName,
+  userName,
   accountEmail,
   onSignOut,
   isSigningOut,
   signOutError,
-  onClose,
+  onOpen,
   ariaLabel,
   side = "bottom",
   align = "end",
 }: AccountMenuProps) {
   return (
-    <DropdownMenu onOpenChange={(open) => !open && onClose()}>
+    <DropdownMenu onOpenChange={(open) => open && onOpen()}>
       <DropdownMenuTrigger
         aria-label={ariaLabel}
         className={cn(
@@ -54,7 +55,7 @@ export function AccountMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent side={side} align={align} className="w-60">
         <DropdownMenuLabel className="font-normal">
-          <span className="block truncate text-sm text-foreground">{accountName}</span>
+          <span className="block truncate text-sm text-foreground">{userName}</span>
           {accountEmail && (
             <span className="block truncate text-xs text-muted-foreground">{accountEmail}</span>
           )}

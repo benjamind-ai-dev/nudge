@@ -20,7 +20,8 @@ interface SidebarProps {
   onSignOut: () => void;
   isSigningOut: boolean;
   signOutError: string | null;
-  onCloseMenu: () => void;
+  userName: string;
+  onMenuOpen: () => void;
 }
 
 /**
@@ -35,7 +36,8 @@ export function Sidebar({
   onSignOut,
   isSigningOut,
   signOutError,
-  onCloseMenu,
+  userName,
+  onMenuOpen,
 }: SidebarProps) {
   return (
     <aside
@@ -73,12 +75,12 @@ export function Sidebar({
       <div className="mt-auto hidden border-t border-sidebar-border pt-3 shell:block">
         <AccountMenu
           triggerClassName="flex w-full items-center gap-2.5 px-2.5 py-1 text-left text-[12.5px] text-sidebar-foreground transition-colors hover:text-sidebar-active-foreground"
-          accountName={accountName}
+          userName={userName}
           accountEmail={accountEmail}
           onSignOut={onSignOut}
           isSigningOut={isSigningOut}
           signOutError={signOutError}
-          onClose={onCloseMenu}
+          onOpen={onMenuOpen}
           side="top"
           align="start"
         >

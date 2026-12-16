@@ -1,30 +1,25 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { useAuth } from "@clerk/clerk-react";
 import { useQueryClient } from "@tanstack/react-query";
 
 /**
- * Drops every cached server response. Called on sign out so the next account
- * signed in on this browser never sees the previous account's data.
+ * Sign-out safety (RD-18): whenever the signed-in user stops being the one the
+ * cache was filled for (sign out from the menu, another tab, expiry, or a
+ * straight switch to another account), drop every cached server response so
+ * the next person never sees the previous account's data. Mount once, at the
+ * app root.
  */
-export function useClearServerCache(): () => void {
+export function useClearCacheWhenUserChanges(): void {
+  const { userId } = useAuth();
   const queryClient = useQueryClient();
-  return useCallback(() => queryClient.clear(), [queryClient]);
-}
-
-/**
- * Safety net for sign out (RD-18): the moment the Clerk session goes from
- * signed in to signed out, however that happened (menu, another tab, expiry,
- * a sign-out call that failed after clearing the session locally), drop the
- * cache. Mount once, at the app root.
- */
-export function useClearCacheWhenSignedOut(): void {
-  const { isSignedIn } = useAuth();
-  const queryClient = useQueryClient();
-  const wasSignedIn = useRef(false);
+  // The user the cache belongs to; null until someone has been signed in.
+  const cacheOwner = useRef<string | null>(null);
 
   useEffect(() => {
-    if (isSignedIn === undefined) return; // Clerk still loading
-    if (wasSignedIn.current && !isSignedIn) queryClient.clear();
-    wasSignedIn.current = isSignedIn;
-  }, [isSignedIn, queryClient]);
+    if (userId === undefined) return; // Clerk still loading: decide once it knows
+    if (cacheOwner.current !== null && cacheOwner.current !== userId) {
+      queryClient.clear();
+    }
+    cacheOwner.current = userId;
+  }, [userId, queryClient]);
 }
