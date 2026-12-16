@@ -5,6 +5,8 @@ interface ActiveBusiness {
   businessId: string;
   /** The active business's sender name (for email sign-offs); "" until resolved. */
   senderName: string;
+  /** The active business's IANA time zone; "" until resolved. */
+  timezone: string;
   isLoading: boolean;
   /** The account has more than one business — drives the deferred labeled view. */
   hasMultiple: boolean;
@@ -28,6 +30,7 @@ export function useActiveBusinessId(): ActiveBusiness {
   return {
     businessId: active?.id ?? "",
     senderName: active?.senderName ?? "",
+    timezone: active?.timezone ?? "",
     isLoading,
     hasMultiple: businesses.length > 1,
   };

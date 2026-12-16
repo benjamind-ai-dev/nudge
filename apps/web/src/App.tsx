@@ -13,7 +13,7 @@ import { SignUpPage } from "./pages/sign-up";
 import { OnboardingPage } from "./pages/onboarding/onboarding.page";
 import { OnboardingBillingPage } from "./pages/onboarding-billing/onboarding-billing.page";
 import { OnboardingCompletePage } from "./pages/onboarding-complete/onboarding-complete.page";
-import { DashboardPage } from "./pages/dashboard/dashboard.page";
+import { HomePage } from "./pages/home/home.page";
 import { SequencesPage } from "./pages/sequences/sequences.page";
 import { ReportsPage } from "./pages/reports/reports.page";
 import { GetPaidPage } from "./pages/get-paid/get-paid.page";
@@ -54,10 +54,12 @@ export default function App() {
             <Route element={<ConnectionGate />}>
               <Route element={<AppLayout />}>
                 <Route path="/get-paid" element={<GetPaidPage />} />
-                <Route path="/dashboard" element={<DashboardPage />} />
+                <Route path="/" element={<HomePage />} />
+                {/* Old Home URL (bookmarks, the gates' redirects): RD-03 moved Home to "/". */}
+                <Route path="/dashboard" element={<Navigate to="/" replace />} />
                 {/* "Coming soon" stubs removed. Until RD-02 builds Invoices, its
                     URL opens today's invoice list. */}
-                <Route path="/customers" element={<Navigate to="/dashboard" replace />} />
+                <Route path="/customers" element={<Navigate to="/" replace />} />
                 <Route path="/invoices" element={<Navigate to="/get-paid" replace />} />
                 <Route path="/sequences" element={<SequencesPage />} />
                 <Route path="/sequences/new" element={<SequenceEditorPage />} />
@@ -73,9 +75,7 @@ export default function App() {
           </Route>
         </Route>
 
-        {/* Home lands on today's Dashboard until RD-03 builds the new Home at "/". */}
-        <Route path="/" element={<Navigate to="/dashboard" replace />} />
-        <Route path="*" element={<Navigate to="/dashboard" replace />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </>
   );

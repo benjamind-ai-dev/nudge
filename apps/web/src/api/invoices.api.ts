@@ -79,3 +79,23 @@ export function startFollowUp(
     body,
   });
 }
+
+/** Mirrors `InvoiceBucketTotals` in `@nudge/shared` (RD-12); the web app keeps local copies of API types. */
+export interface InvoiceBucketTotal {
+  totalCents: number;
+  count: number;
+}
+
+export interface InvoiceBucketTotals {
+  notDue: InvoiceBucketTotal;
+  followingUp: InvoiceBucketTotal;
+  notFollowedUp: InvoiceBucketTotal & { oldestDaysOverdue: number | null };
+  paid: InvoiceBucketTotal;
+}
+
+export function getInvoiceBuckets(
+  businessId: string,
+  opts: RequestOptions = {},
+): Promise<{ data: InvoiceBucketTotals }> {
+  return apiClient("/v1/invoices/buckets", { ...opts, params: { businessId } });
+}

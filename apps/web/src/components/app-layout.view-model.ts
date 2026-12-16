@@ -21,11 +21,11 @@ export interface SyncStatus {
 }
 
 /**
- * The 4 nav items. Until the new pages land (RD-02/03/06), each points at the
+ * The 4 nav items. Until the new pages land (RD-02/06/07), each points at the
  * closest existing page and stays highlighted on that area's old routes.
  */
 const NAV: { to: string; label: string; icon: NavIcon; matches: string[] }[] = [
-  { to: "/dashboard", label: "Home", icon: "home", matches: ["/dashboard"] },
+  { to: "/", label: "Home", icon: "home", matches: ["/"] },
   {
     to: "/get-paid",
     label: "Invoices",

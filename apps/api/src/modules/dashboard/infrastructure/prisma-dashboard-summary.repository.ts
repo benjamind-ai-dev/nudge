@@ -74,7 +74,10 @@ export class PrismaDashboardSummaryRepository implements DashboardSummaryReposit
       )
       SELECT COALESCE(SUM(amount_paid_cents), 0)::bigint AS total_cents
       FROM invoices, bounds
+      -- Only invoices still paid: paid_at is never cleared, so a paid invoice
+      -- later voided or reopened keeps it. Same rule as the recent-wins rows.
       WHERE business_id = ${businessId}::uuid
+        AND status = 'paid'
         AND paid_at IS NOT NULL
         AND paid_at >= bounds.lo
         AND paid_at <  bounds.hi

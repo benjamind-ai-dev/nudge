@@ -56,6 +56,13 @@ const ONBOARDING_FILES = [
   "components/back-to-marketing-link.tsx",
 ].map((file) => path.join(SRC, file));
 
+// RD-03: the new Home page and its sections.
+const HOME_FILES = [
+  "pages/home/home.page.tsx",
+  "components/common/section.tsx",
+  ...listFiles(path.join(SRC, "components/home")).map((file) => path.relative(SRC, file)),
+].map((file) => path.join(SRC, file));
+
 const RAW_PALETTE =
   /\b(?:bg|text|border(?:-[xytrbl])?|ring|fill|stroke|from|via|to|outline|decoration|divide|caret|accent|placeholder|shadow)-(?:(?:black|white|slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)\b|\[(?:#|rgb|hsl|oklch))/;
 const SHADOW = /(?<![\w-])(?:drop-)?shadow(?:-(?!none\b)[\w[]|(?![\w-]))/;
@@ -100,6 +107,13 @@ describe("design rules", () => {
     expect(offenders(ONBOARDING_FILES, SHADOW)).toEqual([]);
     expect(offenders(ONBOARDING_FILES, BOLD)).toEqual([]);
     expect(offenders(ONBOARDING_FILES, RAW_PALETTE)).toEqual([]);
+  });
+
+  it("Home uses no shadows, no bold, only tokens (RD-03)", () => {
+    expect(HOME_FILES.length).toBeGreaterThan(3);
+    expect(offenders(HOME_FILES, SHADOW)).toEqual([]);
+    expect(offenders(HOME_FILES, BOLD)).toEqual([]);
+    expect(offenders(HOME_FILES, RAW_PALETTE)).toEqual([]);
   });
 
   it("fields sit on the white field token", () => {

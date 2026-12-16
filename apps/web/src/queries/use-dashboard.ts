@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  getComingUp,
   getDashboardSummary,
   listNeedsAttention,
   listRecentWins,
@@ -12,6 +13,8 @@ export const dashboardKeys = {
     ["dashboard", "needs-attention", businessId, limit] as const,
   recentWins: (businessId: string, limit: number) =>
     ["dashboard", "recent-wins", businessId, limit] as const,
+  comingUp: (businessId: string, limit: number) =>
+    ["dashboard", "coming-up", businessId, limit] as const,
 };
 
 export function useDashboardSummary(businessId: string) {
@@ -41,6 +44,18 @@ export function useRecentWins(businessId: string, limit = 5) {
   });
 }
 
+export function useComingUp(businessId: string, limit = 10) {
+  return useQuery({
+    queryKey: dashboardKeys.comingUp(businessId, limit),
+    queryFn: ({ signal }) => getComingUp({ businessId, limit }, { signal }).then((r) => r.data),
+    enabled: Boolean(businessId),
+    // Refetch whenever Home opens: follow-ups are started and stopped on other pages.
+    staleTime: 0,
+    // Keep the list true while Home sits open: sent emails drop off, next steps appear.
+    refetchInterval: 60_000,
+  });
+}
+
 export function useTriggerSync() {
   const qc = useQueryClient();
   return useMutation({
@@ -50,6 +65,8 @@ export function useTriggerSync() {
       // Sync is async on the worker; refresh dashboard data so a quick sync
       // surfaces without a manual reload.
       qc.invalidateQueries({ queryKey: ["dashboard"] });
+      // Home's "Owed to you" reads the invoice buckets.
+      qc.invalidateQueries({ queryKey: ["invoices"] });
     },
   });
 }
