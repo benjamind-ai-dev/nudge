@@ -1,5 +1,9 @@
 import { Inject, Injectable } from "@nestjs/common";
-import { deadAddressMessageSql, type Prisma, type PrismaClient } from "@nudge/database";
+import {
+  deadAddressMessageSql,
+  type Prisma,
+  type PrismaClient,
+} from "@nudge/database";
 import { PRISMA_CLIENT } from "../../../common/database/database.module";
 import {
   UNPAID_STATUSES,
@@ -11,6 +15,7 @@ import type { NeedsYouRepository } from "../domain/needs-you.repository";
 import type { NeedsYou, NeedsYouItem } from "../domain/needs-you-item.entity";
 
 interface ReplyRow {
+  section_total: bigint;
   id: string;
   invoice_id: string;
   invoice_number: string | null;
@@ -21,6 +26,7 @@ interface ReplyRow {
 }
 
 interface EmailProblemRow {
+  section_total: bigint;
   id: string;
   customer_id: string;
   customer_name: string;
@@ -30,6 +36,7 @@ interface EmailProblemRow {
 }
 
 interface CallRow {
+  section_total: bigint;
   id: string;
   invoice_id: string;
   invoice_number: string | null;
@@ -39,6 +46,25 @@ interface CallRow {
 }
 
 const UNPAID = [...UNPAID_STATUSES];
+
+/** A section of the list: its first rows and how many it has in all. */
+interface Section {
+  items: NeedsYouItem[];
+  count: number;
+}
+
+const EMPTY: Section = { items: [], count: 0 };
+
+/** Rows from a raw query that carries `section_total` (COUNT(*) OVER (), before LIMIT). */
+function section<R extends { section_total: bigint }>(
+  rows: R[],
+  toItem: (row: R) => NeedsYouItem,
+): Section {
+  return {
+    items: rows.map(toItem),
+    count: rows.length > 0 ? Number(rows[0].section_total) : 0,
+  };
+}
 
 /** Owner alerts a call row can show: sent, on an invoice that is still unpaid (same rule as `calls()`). */
 function callAlertWhere(businessId: string): Prisma.MessageWhereInput {
@@ -54,37 +80,45 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
   constructor(@Inject(PRISMA_CLIENT) private readonly prisma: PrismaClient) {}
 
   async list(businessId: string, now: Date, limit: number): Promise<NeedsYou> {
-    const [disconnected, replies, overdue, emailProblems, calls, disputed, anyRun] = await Promise.all([
-      this.disconnected(businessId),
-      this.replies(businessId),
-      this.overdue(businessId, now),
-      this.emailProblems(businessId),
-      this.calls(businessId),
-      this.disputed(businessId),
+    // Each section returns at most `limit` rows plus its full count, so a
+    // business with thousands of rows never loads them all.
+    const [anyRun, ...sections] = await Promise.all([
       this.prisma.sequenceRun.findFirst({
         where: { invoice: { businessId } },
         select: { id: true },
       }),
+      this.disconnected(businessId),
+      this.replies(businessId, limit),
+      this.overdue(businessId, now),
+      this.emailProblems(businessId, limit),
+      this.calls(businessId, limit),
+      this.disputed(businessId, limit),
     ]);
 
-    const items: NeedsYouItem[] = [
-      ...disconnected,
-      ...replies,
-      ...overdue,
-      ...emailProblems,
-      ...calls,
-      ...disputed,
-    ];
-    return { items: items.slice(0, limit), total: items.length, isNewAccount: anyRun === null };
+    const items = sections.flatMap((section) => section.items);
+    const total = sections.reduce((sum, section) => sum + section.count, 0);
+    return {
+      items: items.slice(0, limit),
+      total,
+      isNewAccount: anyRun === null,
+    };
   }
 
-  async markHandled(businessId: string, messageId: string, now: Date): Promise<boolean> {
+  async markHandled(
+    businessId: string,
+    messageId: string,
+    now: Date,
+  ): Promise<boolean> {
     // Only what Home lists can be handled: a reply, or an alert on a call row.
     const message = await this.prisma.message.findFirst({
       where: {
         id: messageId,
         businessId,
-        OR: [{ repliedAt: { not: null } }, callAlertWhere(businessId)],
+        // An owner's reply to an alert email is not a customer reply.
+        OR: [
+          { repliedAt: { not: null }, isOwnerAlert: false },
+          callAlertWhere(businessId),
+        ],
       },
       select: { invoiceId: true, repliedAt: true, isOwnerAlert: true },
     });
@@ -94,7 +128,12 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
     // it handles that invoice's other ones too. Already handled keeps its time.
     if (message.isOwnerAlert) {
       await this.prisma.message.updateMany({
-        where: { ...callAlertWhere(businessId), businessId, invoiceId: message.invoiceId, handledAt: null },
+        where: {
+          ...callAlertWhere(businessId),
+          businessId,
+          invoiceId: message.invoiceId,
+          handledAt: null,
+        },
         data: { handledAt: now },
       });
       return true;
@@ -104,6 +143,7 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
       where: {
         businessId,
         invoiceId: message.invoiceId,
+        isOwnerAlert: false,
         repliedAt: { not: null, lte: repliedAt },
         // Not handled since its latest reply (a newer reply reopens it).
         OR: [{ handledAt: null }, { handledAt: { lt: repliedAt } }],
@@ -114,25 +154,37 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
   }
 
   /** The business's current accounting provider, when its connection is not connected. */
-  private async disconnected(businessId: string): Promise<NeedsYouItem[]> {
+  private async disconnected(businessId: string): Promise<Section> {
     const business = await this.prisma.business.findFirst({
       where: { id: businessId },
       select: { accountingProvider: true },
     });
-    if (!business) return [];
+    if (!business) return EMPTY;
     const connection = await this.prisma.connection.findFirst({
-      where: { businessId, provider: business.accountingProvider, status: { not: "connected" } },
+      where: {
+        businessId,
+        provider: business.accountingProvider,
+        status: { not: "connected" },
+      },
       select: { id: true, provider: true },
     });
-    return connection
-      ? [{ type: "disconnected", id: `disconnected:${connection.id}`, provider: connection.provider }]
-      : [];
+    if (!connection) return EMPTY;
+    return {
+      items: [
+        {
+          type: "disconnected",
+          id: `disconnected:${connection.id}`,
+          provider: connection.provider,
+        },
+      ],
+      count: 1,
+    };
   }
 
   /** The latest reply on each invoice that the owner hasn't handled, newest first. */
-  private async replies(businessId: string): Promise<NeedsYouItem[]> {
+  private async replies(businessId: string, limit: number): Promise<Section> {
     const rows = await this.prisma.$queryRaw<ReplyRow[]>`
-      SELECT * FROM (
+      SELECT *, COUNT(*) OVER () AS section_total FROM (
         SELECT DISTINCT ON (m.invoice_id)
           m.id::text        AS id,
           m.invoice_id::text AS invoice_id,
@@ -146,13 +198,15 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
         JOIN customers c ON c.id = m.customer_id AND c.business_id = m.business_id
         WHERE m.business_id = ${businessId}::uuid
           AND m.replied_at IS NOT NULL
+          AND m.is_owner_alert = false
           -- A reply that came in after "Mark handled" needs the owner again.
           AND (m.handled_at IS NULL OR m.handled_at < m.replied_at)
         ORDER BY m.invoice_id, m.replied_at DESC
       ) latest
       ORDER BY replied_at DESC
+      LIMIT ${limit}
     `;
-    return rows.map((r) => ({
+    return section(rows, (r) => ({
       type: "reply" as const,
       id: r.id,
       invoiceId: r.invoice_id,
@@ -165,7 +219,7 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
   }
 
   /** One row for every overdue invoice nobody follows up: the RD-12 "not followed up" bucket. */
-  private async overdue(businessId: string, now: Date): Promise<NeedsYouItem[]> {
+  private async overdue(businessId: string, now: Date): Promise<Section> {
     const bucket = invoiceBucketWhere("not_followed_up", businessId, now);
     const [sum, oldest] = await Promise.all([
       this.prisma.invoice.aggregate({
@@ -179,16 +233,19 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
         select: { dueDate: true },
       }),
     ]);
-    if (sum._count._all === 0 || !oldest) return [];
-    return [
-      {
-        type: "overdue",
-        id: "overdue",
-        count: sum._count._all,
-        totalCents: sum._sum.balanceDueCents ?? 0,
-        oldestDaysOverdue: daysPastDue(oldest.dueDate, startOfUtcDay(now)),
-      },
-    ];
+    if (sum._count._all === 0 || !oldest) return EMPTY;
+    return {
+      items: [
+        {
+          type: "overdue",
+          id: "overdue",
+          count: sum._count._all,
+          totalCents: sum._sum.balanceDueCents ?? 0,
+          oldestDaysOverdue: daysPastDue(oldest.dueDate, startOfUtcDay(now)),
+        },
+      ],
+      count: 1,
+    };
   }
 
   /**
@@ -196,9 +253,12 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
    * (bounced or marked spam; the worker's rule). Clears once the address
    * changes in QuickBooks/Xero.
    */
-  private async emailProblems(businessId: string): Promise<NeedsYouItem[]> {
+  private async emailProblems(
+    businessId: string,
+    limit: number,
+  ): Promise<Section> {
     const rows = await this.prisma.$queryRaw<EmailProblemRow[]>`
-      SELECT * FROM (
+      SELECT *, COUNT(*) OVER () AS section_total FROM (
         SELECT DISTINCT ON (c.id)
           m.id::text      AS id,
           c.id::text      AS customer_id,
@@ -219,8 +279,9 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
         ORDER BY c.id, m.updated_at DESC
       ) latest
       ORDER BY updated_at DESC
+      LIMIT ${limit}
     `;
-    return rows.map((r) => ({
+    return section(rows, (r) => ({
       type: "email_problem" as const,
       id: `email_problem:${r.customer_id}`,
       customerId: r.customer_id,
@@ -232,9 +293,9 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
   }
 
   /** The latest unhandled owner alert on each invoice that is still unpaid. */
-  private async calls(businessId: string): Promise<NeedsYouItem[]> {
+  private async calls(businessId: string, limit: number): Promise<Section> {
     const rows = await this.prisma.$queryRaw<CallRow[]>`
-      SELECT * FROM (
+      SELECT *, COUNT(*) OVER () AS section_total FROM (
         SELECT DISTINCT ON (m.invoice_id)
           m.id::text           AS id,
           m.invoice_id::text   AS invoice_id,
@@ -254,8 +315,9 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
         ORDER BY m.invoice_id, COALESCE(m.sent_at, m.created_at) DESC
       ) latest
       ORDER BY alerted_at DESC
+      LIMIT ${limit}
     `;
-    return rows.map((r) => ({
+    return section(rows, (r) => ({
       type: "call" as const,
       id: r.id,
       invoiceId: r.invoice_id,
@@ -266,24 +328,31 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
     }));
   }
 
-  private async disputed(businessId: string): Promise<NeedsYouItem[]> {
-    const invoices = await this.prisma.invoice.findMany({
-      where: { businessId, status: "disputed" },
-      select: {
-        id: true,
-        invoiceNumber: true,
-        balanceDueCents: true,
-        customer: { select: { companyName: true } },
-      },
-      orderBy: { updatedAt: "desc" },
-    });
-    return invoices.map((i) => ({
-      type: "disputed" as const,
-      id: `disputed:${i.id}`,
-      invoiceId: i.id,
-      invoiceNumber: i.invoiceNumber,
-      customerName: i.customer.companyName,
-      balanceDueCents: i.balanceDueCents,
-    }));
+  private async disputed(businessId: string, limit: number): Promise<Section> {
+    const [count, invoices] = await Promise.all([
+      this.prisma.invoice.count({ where: { businessId, status: "disputed" } }),
+      this.prisma.invoice.findMany({
+        where: { businessId, status: "disputed" },
+        select: {
+          id: true,
+          invoiceNumber: true,
+          balanceDueCents: true,
+          customer: { select: { companyName: true } },
+        },
+        orderBy: { updatedAt: "desc" },
+        take: limit,
+      }),
+    ]);
+    return {
+      count,
+      items: invoices.map((i) => ({
+        type: "disputed" as const,
+        id: `disputed:${i.id}`,
+        invoiceId: i.id,
+        invoiceNumber: i.invoiceNumber,
+        customerName: i.customer.companyName,
+        balanceDueCents: i.balanceDueCents,
+      })),
+    };
   }
 }

@@ -156,6 +156,17 @@ describe("PrismaNeedsYouRepository (integration)", () => {
     await prisma.$disconnect();
   });
 
+  it("counts every row even when a section has more rows than the limit", async () => {
+    const b = await seedBusiness();
+    const harbor = await addCustomer(b, "Harbor Foods");
+    for (const n of [1, 2, 3]) {
+      await addInvoice(b, harbor, { number: `DSP-${n}`, balanceCents: 100, dueDate: daysAgo(5), status: "disputed" });
+    }
+    const result = await repo.list(b.businessId, NOW, 2);
+    expect(result.total).toBe(3);
+    expect(result.items.map((i) => i.type)).toEqual(["disputed", "disputed"]);
+  });
+
   it("only asks to reconnect the business's current accounting provider", async () => {
     const b = await seedBusiness();
     // An old Xero connection left in error after the business moved to QuickBooks.
@@ -350,6 +361,16 @@ describe("PrismaNeedsYouRepository (integration)", () => {
       const inv = (await prisma.message.findUniqueOrThrow({ where: { id: paid.alert } })).invoiceId;
       await prisma.invoice.update({ where: { id: inv }, data: { status: "paid", balanceDueCents: 0 } });
       expect(await repo.markHandled(paid.b.businessId, paid.alert, NOW)).toBe(false);
+    });
+
+    it("never shows the owner's own reply to an alert email as a customer reply", async () => {
+      const { b, alert } = await seedHandled();
+      // The owner replies to the alert email after the reply rows were handled.
+      const later = new Date(NOW.getTime() + DAY_MS);
+      await prisma.message.update({ where: { id: alert }, data: { repliedAt: later, replyBody: "Noted, will call" } });
+
+      const replies = (await repo.list(b.businessId, later, 10)).items.filter((i) => i.type === "reply");
+      expect(replies.map((r) => r.id)).not.toContain(alert);
     });
 
     it("refuses another business's message, a plain message and an unknown id", async () => {
