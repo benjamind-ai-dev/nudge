@@ -35,16 +35,16 @@ model Account {
 // 4.2 users
 // ---------------------------------------------------------------------------
 model User {
-  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  accountId   String    @map("account_id") @db.Uuid
-  email       String    @unique @db.VarChar(255)
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  accountId         String    @map("account_id") @db.Uuid
+  email             String    @unique @db.VarChar(255)
   clerkUserId       String?   @unique @map("clerk_user_id") @db.VarChar(255)
   clerkInvitationId String?   @map("clerk_invitation_id") @db.VarChar(255)
   name              String    @db.VarChar(255)
-  role        String    @db.VarChar(20)
-  lastLoginAt DateTime? @map("last_login_at") @db.Timestamptz
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  role              String    @db.VarChar(20)
+  lastLoginAt       DateTime? @map("last_login_at") @db.Timestamptz
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
@@ -133,9 +133,9 @@ model Customer {
   createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
-  business         Business          @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  relationshipTier RelationshipTier? @relation(fields: [relationshipTierId], references: [id], onDelete: SetNull)
-  sequence         Sequence?         @relation("CustomerSequenceOverride", fields: [sequenceId], references: [id], onDelete: SetNull)
+  business         Business           @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  relationshipTier RelationshipTier?  @relation(fields: [relationshipTierId], references: [id], onDelete: SetNull)
+  sequence         Sequence?          @relation("CustomerSequenceOverride", fields: [sequenceId], references: [id], onDelete: SetNull)
   invoices         Invoice[]
   messages         Message[]
   templateLinks    CustomerTemplate[]
@@ -315,16 +315,18 @@ model Message {
   clickedAt         DateTime? @map("clicked_at") @db.Timestamptz
   repliedAt         DateTime? @map("replied_at") @db.Timestamptz
   replyBody         String?   @map("reply_body") @db.Text
+  /// When the owner marked this reply (or owner-alert call) handled on Home; null = still needs them.
+  handledAt         DateTime? @map("handled_at") @db.Timestamptz
   aiDraftResponse   String?   @map("ai_draft_response") @db.Text
   sentAt            DateTime? @map("sent_at") @db.Timestamptz
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
-  sequenceRun  SequenceRun  @relation(fields: [sequenceRunId], references: [id], onDelete: Cascade)
+  sequenceRun  SequenceRun   @relation(fields: [sequenceRunId], references: [id], onDelete: Cascade)
   sequenceStep SequenceStep? @relation(fields: [sequenceStepId], references: [id], onDelete: Restrict)
-  invoice      Invoice      @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  customer     Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  business     Business     @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  invoice      Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  customer     Customer      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  business     Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
 
   @@unique([sequenceRunId, sequenceStepId, channel], map: "idx_messages_run_step_channel")
   @@index([businessId, sentAt], map: "idx_messages_business_sent")
@@ -392,7 +394,7 @@ model Template {
   subject    String?  @db.Text
   body       String   @db.Text
   signature  String?  @db.Text
-  smsBody    String?  @db.Text @map("sms_body")
+  smsBody    String?  @map("sms_body") @db.Text
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
   updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz
 

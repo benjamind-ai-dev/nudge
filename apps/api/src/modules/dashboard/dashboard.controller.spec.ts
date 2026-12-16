@@ -7,6 +7,9 @@ import { GetDashboardSummaryUseCase } from "./application/get-dashboard-summary.
 import { GetNeedsAttentionUseCase } from "./application/get-needs-attention.use-case";
 import { GetRecentWinsUseCase } from "./application/get-recent-wins.use-case";
 import { GetComingUpUseCase } from "./application/get-coming-up.use-case";
+import { GetNeedsYouUseCase } from "./application/get-needs-you.use-case";
+import { MarkNeedsYouHandledUseCase } from "./application/mark-needs-you-handled.use-case";
+import { NeedsYouMessageNotFoundError } from "./domain/needs-you.errors";
 import { BusinessAuthorizationService } from "../../common/auth-context/business-authorization.service";
 import { CallerNotProvisionedError } from "../../common/auth-context/business-authorization.errors";
 import { BusinessNotFoundError } from "../business/domain/business.errors";
@@ -34,6 +37,8 @@ describe("DashboardController", () => {
   let needsAttentionUseCase: jest.Mocked<GetNeedsAttentionUseCase>;
   let recentWinsUseCase: jest.Mocked<GetRecentWinsUseCase>;
   let comingUpUseCase: { execute: jest.Mock };
+  let needsYouUseCase: { execute: jest.Mock };
+  let markHandledUseCase: { execute: jest.Mock };
   let businessAuth: { assertCallerOwnsBusiness: jest.Mock };
 
   beforeEach(async () => {
@@ -41,6 +46,8 @@ describe("DashboardController", () => {
     needsAttentionUseCase = { execute: jest.fn() } as never;
     recentWinsUseCase = { execute: jest.fn() } as never;
     comingUpUseCase = { execute: jest.fn() };
+    needsYouUseCase = { execute: jest.fn() };
+    markHandledUseCase = { execute: jest.fn().mockResolvedValue(undefined) };
     businessAuth = {
       assertCallerOwnsBusiness: jest.fn().mockResolvedValue(undefined),
     };
@@ -52,6 +59,8 @@ describe("DashboardController", () => {
         { provide: GetNeedsAttentionUseCase, useValue: needsAttentionUseCase },
         { provide: GetRecentWinsUseCase, useValue: recentWinsUseCase },
         { provide: GetComingUpUseCase, useValue: comingUpUseCase },
+        { provide: GetNeedsYouUseCase, useValue: needsYouUseCase },
+        { provide: MarkNeedsYouHandledUseCase, useValue: markHandledUseCase },
         { provide: BusinessAuthorizationService, useValue: businessAuth },
       ],
     }).compile();
@@ -267,6 +276,73 @@ describe("DashboardController", () => {
         .query({ businessId: BIZ_ID });
       expect(res.status).toBe(200);
       expect(res.body).toEqual({ data: [] });
+    });
+  });
+
+  describe("GET /v1/dashboard/needs-you", () => {
+    const SAMPLE = {
+      items: [{ type: "overdue", id: "overdue", count: 3, totalCents: 932_000, oldestDaysOverdue: 21 }],
+      total: 1,
+      isNewAccount: false,
+    };
+
+    it("returns 200 with the rows, total and day-one flag (default limit 20)", async () => {
+      needsYouUseCase.execute.mockResolvedValue(SAMPLE);
+      const res = await request(app.getHttpServer()).get("/v1/dashboard/needs-you").query({ businessId: BIZ_ID });
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ data: SAMPLE });
+      expect(businessAuth.assertCallerOwnsBusiness).toHaveBeenCalledWith(USER_ID, BIZ_ID);
+      expect(needsYouUseCase.execute).toHaveBeenCalledWith(BIZ_ID, 20);
+    });
+
+    it("returns 400 when limit > 50", async () => {
+      const res = await request(app.getHttpServer()).get("/v1/dashboard/needs-you").query({ businessId: BIZ_ID, limit: 51 });
+      expect(res.status).toBe(400);
+      expect(needsYouUseCase.execute).not.toHaveBeenCalled();
+    });
+
+    it("returns 404 when the business belongs to another account", async () => {
+      businessAuth.assertCallerOwnsBusiness.mockRejectedValueOnce(new BusinessNotFoundError(BIZ_ID));
+      const res = await request(app.getHttpServer()).get("/v1/dashboard/needs-you").query({ businessId: BIZ_ID });
+      expect(res.status).toBe(404);
+      expect(needsYouUseCase.execute).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("POST /v1/dashboard/needs-you/:messageId/handled", () => {
+    const MSG_ID = "22222222-2222-2222-2222-222222222222";
+
+    it("returns 200 and marks the reply or call handled", async () => {
+      const res = await request(app.getHttpServer())
+        .post(`/v1/dashboard/needs-you/${MSG_ID}/handled`)
+        .query({ businessId: BIZ_ID });
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ data: { handled: true } });
+      expect(businessAuth.assertCallerOwnsBusiness).toHaveBeenCalledWith(USER_ID, BIZ_ID);
+      expect(markHandledUseCase.execute).toHaveBeenCalledWith(BIZ_ID, MSG_ID);
+    });
+
+    it("returns 400 when the message id is not a UUID", async () => {
+      const res = await request(app.getHttpServer()).post("/v1/dashboard/needs-you/nope/handled").query({ businessId: BIZ_ID });
+      expect(res.status).toBe(400);
+      expect(markHandledUseCase.execute).not.toHaveBeenCalled();
+    });
+
+    it("returns 404 when the business belongs to another account", async () => {
+      businessAuth.assertCallerOwnsBusiness.mockRejectedValueOnce(new BusinessNotFoundError(BIZ_ID));
+      const res = await request(app.getHttpServer())
+        .post(`/v1/dashboard/needs-you/${MSG_ID}/handled`)
+        .query({ businessId: BIZ_ID });
+      expect(res.status).toBe(404);
+      expect(markHandledUseCase.execute).not.toHaveBeenCalled();
+    });
+
+    it("returns 404 when the business has no such reply or call", async () => {
+      markHandledUseCase.execute.mockRejectedValueOnce(new NeedsYouMessageNotFoundError(MSG_ID));
+      const res = await request(app.getHttpServer())
+        .post(`/v1/dashboard/needs-you/${MSG_ID}/handled`)
+        .query({ businessId: BIZ_ID });
+      expect(res.status).toBe(404);
     });
   });
 

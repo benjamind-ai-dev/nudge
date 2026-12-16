@@ -13,6 +13,7 @@ export {
   SENDABLE_INVOICE_PROVIDERS,
   sendableInvoiceWhere,
 } from "./sendable";
+export { deadAddressMessageSql } from "./dead-address";
 
 import { PrismaClient } from "@prisma/client";
 
