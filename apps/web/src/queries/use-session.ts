@@ -18,7 +18,10 @@ export function useClearCacheWhenUserChanges(): void {
   useEffect(() => {
     if (userId === undefined) return; // Clerk still loading: decide once it knows
     if (cacheOwner.current !== null && cacheOwner.current !== userId) {
-      queryClient.clear();
+      // resetQueries, not clear: clear() empties the cache but a page already on
+      // screen keeps its last data. reset wipes every query's data and makes the
+      // mounted ones fetch again as the new user.
+      void queryClient.resetQueries();
     }
     cacheOwner.current = userId;
   }, [userId, queryClient]);

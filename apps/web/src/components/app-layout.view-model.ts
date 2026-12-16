@@ -137,8 +137,10 @@ export function useAppLayoutViewModel() {
     try {
       await clerk.signOut({ redirectUrl: "/sign-in" });
     } catch {
-      setIsSigningOut(false);
       setSignOutError("Couldn't sign out. Try again.");
+    } finally {
+      // Normally the page is already unloading; never leave "Signing out…" stuck.
+      setIsSigningOut(false);
     }
   }, [clerk]);
 

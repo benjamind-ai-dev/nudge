@@ -1,6 +1,6 @@
-import { renderHook } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { render, renderHook, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { memo, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@clerk/clerk-react", () => ({ useAuth: vi.fn() }));
@@ -57,5 +57,44 @@ describe("useClearCacheWhenUserChanges (RD-18)", () => {
   it("keeps the cache on first sign in (nothing to protect yet)", () => {
     walk(undefined, null, "user_a");
     expect(cached()).toBeDefined();
+  });
+});
+
+describe("useClearCacheWhenUserChanges — screens already showing data (RD-18)", () => {
+  it("a page that does not re-render drops the old user's data and shows the new user's", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let currentUser = "user_a";
+    const fetchInvoices = vi.fn(async () => `${currentUser}'s invoices`);
+
+    function Bridge() {
+      useClearCacheWhenUserChanges();
+      return null;
+    }
+    // memo with no props: re-renders only when its own query notifies it.
+    const InvoicesPage = memo(function InvoicesPage() {
+      const { data } = useQuery({ queryKey: ["invoices"], queryFn: fetchInvoices, staleTime: Infinity });
+      return <p data-testid="page">{data ?? "loading"}</p>;
+    });
+    // sessionTick only forces App (and so Bridge) to re-render, like a Clerk session change.
+    function App({ sessionTick }: { sessionTick: number }) {
+      void sessionTick;
+      return (
+        <QueryClientProvider client={queryClient}>
+          <Bridge />
+          <InvoicesPage />
+        </QueryClientProvider>
+      );
+    }
+
+    session("user_a");
+    const { rerender } = render(<App sessionTick={0} />);
+    await waitFor(() => expect(screen.getByTestId("page").textContent).toBe("user_a's invoices"));
+
+    currentUser = "user_b";
+    session("user_b");
+    rerender(<App sessionTick={1} />);
+
+    await waitFor(() => expect(screen.getByTestId("page").textContent).toBe("user_b's invoices"));
+    expect(fetchInvoices).toHaveBeenCalledTimes(2);
   });
 });
