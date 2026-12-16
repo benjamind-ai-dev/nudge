@@ -33,8 +33,8 @@ export function ProviderCard({
       className={cn(
         "flex flex-1 cursor-pointer flex-row items-center gap-3 rounded-md py-3 px-3 text-left transition-colors",
         selected
-          ? "border-primary bg-selected"
-          : "border-border bg-card hover:bg-selected/60",
+          ? "border-primary bg-selected ring-1 ring-primary"
+          : "border-border bg-card hover:bg-selected/40",
       )}
     >
       {/* Radio circle */}

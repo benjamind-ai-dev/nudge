@@ -29,7 +29,7 @@ export function PlanCard({ data, selected, isLoading, disabled, onChoose }: Plan
     <Card
       className={cn(
         "relative gap-0 py-0",
-        featured && "border-primary",
+        featured && "border-primary ring-1 ring-primary",
       )}
     >
       {featured && (

@@ -5,10 +5,6 @@ import { Badge } from "../../components/ui/badge";
 import { Card } from "../../components/ui/card";
 import { PageLoader } from "../../components/common/page-loader";
 
-function toTitleCase(str: string): string {
-  return str.charAt(0).toUpperCase() + str.slice(1).toLowerCase();
-}
-
 export function OnboardingCompletePage() {
   const vm = useOnboardingCompleteViewModel();
 
@@ -41,9 +37,7 @@ export function OnboardingCompletePage() {
           <li key={biz.name}>
             <Card className="flex flex-row items-center justify-between gap-0 rounded-lg px-4 py-3">
               <span className="truncate text-foreground">{biz.name}</span>
-              <Badge variant="neutral">
-                {toTitleCase(biz.accountingProvider)}
-              </Badge>
+              <Badge variant="neutral">{biz.accountingProvider}</Badge>
             </Card>
           </li>
         ))}
