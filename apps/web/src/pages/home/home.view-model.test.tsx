@@ -495,6 +495,9 @@ describe("useHomeViewModel", () => {
           text: "Actually Monday",
           note: "Something new came in. Read it before marking it handled.",
         });
+        // The first click after the text changed only confirms it was seen; the next one sends.
+        await act(() => result.current.replySheet.onMarkHandled());
+        expect(markHandled.mutateAsync).toHaveBeenCalledTimes(1);
         await act(() => result.current.replySheet.onMarkHandled());
         expect(markHandled.mutateAsync).toHaveBeenLastCalledWith({
           businessId: "biz-1",
@@ -515,6 +518,41 @@ describe("useHomeViewModel", () => {
           text: "Actually Monday",
           note: "Something new came in. Read it before marking it handled.",
         });
+      });
+
+      it("never clears a newer reply on the same email that came in while the sheet was open", async () => {
+        needsYou = ok({ items: [reply], total: 1, isNewAccount: false });
+        const { result, rerender } = renderHook(() => useHomeViewModel());
+        act(() => result.current.needsYou.onOpenReply("msg-reply"));
+
+        // Same message, newer reply: the id stays, the text and time move.
+        const again = { ...reply, replyText: "Actually Monday", repliedAt: "2026-12-16T14:50:00.000Z" };
+        needsYou = ok({ items: [again], total: 1, isNewAccount: false });
+        rerender();
+        expect(result.current.replySheet.note).toBe("Something new came in. Read it before marking it handled.");
+
+        await act(() => result.current.replySheet.onMarkHandled());
+        expect(markHandled.mutateAsync).not.toHaveBeenCalled();
+        await act(() => result.current.replySheet.onMarkHandled());
+        expect(markHandled.mutateAsync).toHaveBeenCalledWith({
+          businessId: "biz-1",
+          messageId: "msg-reply",
+          seenAt: again.repliedAt,
+        });
+      });
+
+      it("doesn't reopen by itself after the open reply left the list", () => {
+        needsYou = ok({ items: [reply], total: 1, isNewAccount: false });
+        const { result, rerender } = renderHook(() => useHomeViewModel());
+        act(() => result.current.needsYou.onOpenReply("msg-reply"));
+
+        needsYou = ok({ items: [], total: 0, isNewAccount: false }); // handled elsewhere
+        rerender();
+        expect(result.current.replySheet.isOpen).toBe(false);
+
+        needsYou = ok({ items: [{ ...reply, id: "msg-later" }], total: 1, isNewAccount: false });
+        rerender();
+        expect(result.current.replySheet.isOpen).toBe(false);
       });
 
       it("closes when the reply was already handled elsewhere (404), instead of 'Try again'", async () => {

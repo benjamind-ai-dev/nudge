@@ -4,7 +4,10 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SectionError, SectionLabel } from "@/components/common/section";
-import type { NeedsYouAction, NeedsYouRow } from "../../pages/home/home.view-model";
+import type {
+  NeedsYouAction,
+  NeedsYouRow,
+} from "../../pages/home/home.view-model";
 
 interface NeedsYouListProps {
   rows: NeedsYouRow[];
@@ -95,7 +98,9 @@ export function NeedsYouList({
 }: NeedsYouListProps) {
   return (
     <section>
-      <SectionLabel className="mb-2.5">{count > 0 ? `Needs you · ${count}` : "Needs you"}</SectionLabel>
+      <SectionLabel className="mb-2.5">
+        {count > 0 ? `Needs you · ${count}` : "Needs you"}
+      </SectionLabel>
       <Card className="gap-0 py-0">
         {isLoading ? (
           <div className="space-y-2 px-5 py-4">
@@ -113,47 +118,59 @@ export function NeedsYouList({
             <p className="mt-1 text-sm text-muted-foreground">{caughtUpText}</p>
           </div>
         ) : (
-          <ul>
+          <>
             {actionError && (
-              <li className="px-5 pt-3 text-sm text-muted-foreground" role="status">
-                {actionError}
-              </li>
-            )}
-            {rows.map((row) => (
-              <li
-                key={row.id}
-                className="flex flex-wrap items-center gap-x-[15px] gap-y-2 border-t px-5 py-[15px] first:border-t-0"
+              <p
+                className="border-b px-5 py-3 text-sm text-muted-foreground"
+                role="status"
               >
-                <Badge variant={row.tone} className="w-[92px] flex-none justify-center">
-                  {row.tag}
-                </Badge>
-                <div className="min-w-0 flex-1 text-[14.5px]">
-                  {row.title}
-                  {(row.amountLabel || row.detail) && (
-                    <div className="mt-0.5 text-[13px] text-muted-foreground">
-                      {row.amountLabel && <span className="font-mono text-money">{row.amountLabel}</span>}
-                      {row.amountLabel && row.detail && " · "}
-                      {row.detail}
-                    </div>
-                  )}
-                </div>
-                <RowAction
-                  id={row.id}
-                  action={row.action}
-                  isSaving={isSaving}
-                  onOpenReply={onOpenReply}
-                  onHandle={onHandle}
-                  onReconnect={onReconnect}
-                  isReconnecting={isReconnecting}
-                />
-              </li>
-            ))}
-            {moreCount > 0 && (
-              <li className="border-t px-5 py-[11px] text-[13px] text-muted-foreground">
-                {moreCount} more {moreCount === 1 ? "needs" : "need"} you.
-              </li>
+                {actionError}
+              </p>
             )}
-          </ul>
+            <ul>
+              {rows.map((row) => (
+                <li
+                  key={row.id}
+                  className="flex flex-wrap items-center gap-x-[15px] gap-y-2 border-t px-5 py-[15px] first:border-t-0"
+                >
+                  <Badge
+                    variant={row.tone}
+                    className="w-[92px] flex-none justify-center"
+                  >
+                    {row.tag}
+                  </Badge>
+                  <div className="min-w-0 flex-1 text-[14.5px]">
+                    {row.title}
+                    {(row.amountLabel || row.detail) && (
+                      <div className="mt-0.5 text-[13px] text-muted-foreground">
+                        {row.amountLabel && (
+                          <span className="font-mono text-money">
+                            {row.amountLabel}
+                          </span>
+                        )}
+                        {row.amountLabel && row.detail && " · "}
+                        {row.detail}
+                      </div>
+                    )}
+                  </div>
+                  <RowAction
+                    id={row.id}
+                    action={row.action}
+                    isSaving={isSaving}
+                    onOpenReply={onOpenReply}
+                    onHandle={onHandle}
+                    onReconnect={onReconnect}
+                    isReconnecting={isReconnecting}
+                  />
+                </li>
+              ))}
+              {moreCount > 0 && (
+                <li className="border-t px-5 py-[11px] text-[13px] text-muted-foreground">
+                  {moreCount} more {moreCount === 1 ? "needs" : "need"} you.
+                </li>
+              )}
+            </ul>
+          </>
         )}
       </Card>
     </section>

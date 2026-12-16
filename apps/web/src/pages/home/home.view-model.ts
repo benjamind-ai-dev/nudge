@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useUser } from "@clerk/clerk-react";
 import { useActiveBusinessId } from "../../lib/hooks/use-active-business-id";
 import { useNow } from "../../lib/hooks/use-now";
@@ -300,7 +300,9 @@ export function useHomeViewModel() {
 
   // The open reply, and its invoice: when a newer reply on that invoice replaces
   // it in the list (another email of the same invoice), the sheet moves to it.
-  const [openReply, setOpenReply] = useState<{ id: string; invoiceId: string } | null>(null);
+  // `repliedAt`: the reply time the owner has read; "Mark handled" sends it, so a
+  // reply they haven't seen (same email or another) is never cleared.
+  const [openReply, setOpenReply] = useState<{ id: string; invoiceId: string; repliedAt: string } | null>(null);
   const [replyNote, setReplyNote] = useState<string | null>(null);
   const [rowError, setRowError] = useState<string | null>(null);
 
@@ -339,10 +341,13 @@ export function useHomeViewModel() {
 
   const needsYouRows = useMemo(() => items.map((item) => toNeedsYouRow(item, provider)), [items, provider]);
 
-  /** Marks a reply or call handled with the time the row showed: done, changed (409) or failed. */
+  /**
+   * Marks a reply or call handled with the time the owner saw (default: the row's
+   * time in the list): done, changed (409) or failed.
+   */
   const handle = useCallback(
-    async (messageId: string): Promise<"done" | "changed" | "failed"> => {
-      const seenAt = seenAtOf(items.find((item) => item.id === messageId));
+    async (messageId: string, seenTime?: string): Promise<"done" | "changed" | "failed"> => {
+      const seenAt = seenTime ?? seenAtOf(items.find((item) => item.id === messageId));
       if (!seenAt) {
         // Gone from the list already: show what's there now.
         void needsYouQuery.refetch();
@@ -367,7 +372,7 @@ export function useHomeViewModel() {
       const item = items.find((i) => i.id === messageId);
       if (item?.type !== "reply") return;
       setReplyNote(null);
-      setOpenReply({ id: item.id, invoiceId: item.invoiceId });
+      setOpenReply({ id: item.id, invoiceId: item.invoiceId, repliedAt: item.repliedAt });
     },
     [items],
   );
@@ -380,13 +385,31 @@ export function useHomeViewModel() {
     return replies.find((r) => r.id === openReply.id) ?? replies.find((r) => r.invoiceId === openReply.invoiceId);
   }, [items, openReply]);
 
+  // The sheet now shows a reply the owner hadn't read when they opened it.
+  const replyChanged =
+    shownReply !== undefined &&
+    openReply !== null &&
+    (shownReply.id !== openReply.id || shownReply.repliedAt !== openReply.repliedAt);
+
+  // The reply left the list (handled elsewhere, invoice paid): forget it, so a
+  // later reply on that invoice can't reopen the sheet by itself.
+  useEffect(() => {
+    if (openReply && !shownReply) setOpenReply(null);
+  }, [openReply, shownReply]);
+
   const onMarkReplyHandled = useCallback(async () => {
-    if (!shownReply) return;
+    if (!shownReply || !openReply) return;
+    if (replyChanged) {
+      // First click after the text changed: it has now been seen; the next click sends.
+      setOpenReply({ id: shownReply.id, invoiceId: shownReply.invoiceId, repliedAt: shownReply.repliedAt });
+      setReplyNote(CHANGED_NOTE);
+      return;
+    }
     setReplyNote(null);
-    const result = await handle(shownReply.id);
+    const result = await handle(shownReply.id, openReply.repliedAt);
     if (result === "done") setOpenReply(null);
     else setReplyNote(result === "changed" ? CHANGED_NOTE : FAILED_NOTE);
-  }, [handle, shownReply]);
+  }, [handle, openReply, replyChanged, shownReply]);
 
   const onReconnect = useCallback(async () => {
     const row = items.find((i) => i.type === "disconnected");
@@ -470,7 +493,7 @@ export function useHomeViewModel() {
       stoppedNote: replySheet?.stoppedNote ?? "",
       mailto: replySheet?.mailto ?? null,
       // A newer reply took the opened one's place (after a 409, or the minute's refresh): say so.
-      note: replyNote ?? (shownReply && openReply && shownReply.id !== openReply.id ? CHANGED_NOTE : null),
+      note: replyNote ?? (replyChanged ? CHANGED_NOTE : null),
       isSaving: markHandled.isPending,
       onClose: onCloseReply,
       onMarkHandled: onMarkReplyHandled,
