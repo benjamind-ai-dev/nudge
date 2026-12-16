@@ -66,11 +66,15 @@ function section<R extends { section_total: bigint }>(
   };
 }
 
-/** Owner alerts a call row can show: sent, on an invoice that is still unpaid (same rule as `calls()`). */
+/**
+ * Owner alerts a call row can show (same rule as `calls()`): the step fired
+ * (anything but queued: a bounced or failed alert email still means "call
+ * them"), on an invoice that is still unpaid.
+ */
 function callAlertWhere(businessId: string): Prisma.MessageWhereInput {
   return {
     isOwnerAlert: true,
-    status: { in: ["sent", "delivered"] },
+    status: { not: "queued" },
     invoice: { businessId, status: { in: UNPAID }, balanceDueCents: { gt: 0 } },
   };
 }
@@ -120,36 +124,50 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
           callAlertWhere(businessId),
         ],
       },
-      select: { invoiceId: true, repliedAt: true, isOwnerAlert: true },
+      select: {
+        invoiceId: true,
+        repliedAt: true,
+        replyBody: true,
+        isOwnerAlert: true,
+      },
     });
     if (!message) return false;
 
-    // Home shows one row per invoice (its latest reply or alert), so handling
-    // it handles that invoice's other ones too. Already handled keeps its time.
+    // Raw SQL so messages.updated_at stays put: the bounced-address rule reads it.
+    // Home shows one row per invoice (its latest reply or alert), so handling it
+    // handles that invoice's other ones too. Already handled keeps its time.
     if (message.isOwnerAlert) {
-      await this.prisma.message.updateMany({
-        where: {
-          ...callAlertWhere(businessId),
-          businessId,
-          invoiceId: message.invoiceId,
-          handledAt: null,
-        },
-        data: { handledAt: now },
-      });
+      await this.prisma.$executeRaw`
+        UPDATE messages m
+        SET handled_at = ${now}
+        FROM invoices i
+        WHERE i.id = m.invoice_id
+          AND i.business_id = m.business_id
+          AND m.business_id = ${businessId}::uuid
+          AND m.invoice_id = ${message.invoiceId}::uuid
+          AND m.is_owner_alert = true
+          AND m.status <> 'queued'
+          AND m.handled_at IS NULL
+          AND i.status = ANY(${UNPAID}::text[])
+          AND i.balance_due_cents > 0
+      `;
       return true;
     }
     const repliedAt = message.repliedAt ?? now;
-    await this.prisma.message.updateMany({
-      where: {
-        businessId,
-        invoiceId: message.invoiceId,
-        isOwnerAlert: false,
-        repliedAt: { not: null, lte: repliedAt },
-        // Not handled since its latest reply (a newer reply reopens it).
-        OR: [{ handledAt: null }, { handledAt: { lt: repliedAt } }],
-      },
-      data: { handledAt: now },
-    });
+    await this.prisma.$executeRaw`
+      UPDATE messages
+      SET handled_at = ${now}
+      WHERE business_id = ${businessId}::uuid
+        AND is_owner_alert = false
+        AND replied_at IS NOT NULL
+        -- Not handled since its latest reply (a newer reply reopens it).
+        AND (handled_at IS NULL OR handled_at < replied_at)
+        AND (
+          (invoice_id = ${message.invoiceId}::uuid AND replied_at <= ${repliedAt})
+          -- The same untagged email recorded on other invoices (shown as one row).
+          OR (replied_at = ${repliedAt} AND reply_body IS NOT DISTINCT FROM ${message.replyBody})
+        )
+    `;
     return true;
   }
 
@@ -185,6 +203,9 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
   private async replies(businessId: string, limit: number): Promise<Section> {
     const rows = await this.prisma.$queryRaw<ReplyRow[]>`
       SELECT *, COUNT(*) OVER () AS section_total FROM (
+        -- An untagged reply is recorded on every invoice it matched (same time,
+        -- same text): show that one email once.
+        SELECT DISTINCT ON (replied_at, reply_body) * FROM (
         SELECT DISTINCT ON (m.invoice_id)
           m.id::text        AS id,
           m.invoice_id::text AS invoice_id,
@@ -202,6 +223,8 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
           -- A reply that came in after "Mark handled" needs the owner again.
           AND (m.handled_at IS NULL OR m.handled_at < m.replied_at)
         ORDER BY m.invoice_id, m.replied_at DESC
+        ) per_invoice
+        ORDER BY replied_at, reply_body, id
       ) latest
       ORDER BY replied_at DESC
       LIMIT ${limit}
@@ -309,7 +332,7 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
         WHERE m.business_id = ${businessId}::uuid
           AND m.is_owner_alert = true
           AND m.handled_at IS NULL
-          AND m.status IN ('sent', 'delivered')
+          AND m.status <> 'queued'
           AND i.status = ANY(${UNPAID}::text[])
           AND i.balance_due_cents > 0
         ORDER BY m.invoice_id, COALESCE(m.sent_at, m.created_at) DESC
@@ -330,9 +353,11 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
 
   private async disputed(businessId: string, limit: number): Promise<Section> {
     const [count, invoices] = await Promise.all([
-      this.prisma.invoice.count({ where: { businessId, status: "disputed" } }),
+      this.prisma.invoice.count({
+        where: { businessId, status: "disputed", balanceDueCents: { gt: 0 } },
+      }),
       this.prisma.invoice.findMany({
-        where: { businessId, status: "disputed" },
+        where: { businessId, status: "disputed", balanceDueCents: { gt: 0 } },
         select: {
           id: true,
           invoiceNumber: true,

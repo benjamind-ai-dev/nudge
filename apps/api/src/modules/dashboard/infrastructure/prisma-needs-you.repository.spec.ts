@@ -167,6 +167,18 @@ describe("PrismaNeedsYouRepository (integration)", () => {
     expect(result.items.map((i) => i.type)).toEqual(["disputed", "disputed"]);
   });
 
+  it("lists a call even when the alert email to the owner bounced, and skips disputes with nothing owed", async () => {
+    const b = await seedBusiness();
+    const kite = await addCustomer(b, "Kite Studio");
+    const inv = await addInvoice(b, kite, { number: "INV-K", balanceCents: 5_000, dueDate: IN_TEN_DAYS });
+    const run = await addRun(b, inv);
+    await addMessage(b, { runId: run, invoiceId: inv, customerId: kite, stepId: b.alertStepId, to: "owner@test", isOwnerAlert: true, status: "bounced" });
+    await addInvoice(b, kite, { number: "DSP-0", balanceCents: 0, dueDate: daysAgo(5), status: "disputed" });
+
+    const types = (await repo.list(b.businessId, NOW, 10)).items.map((i) => i.type);
+    expect(types).toEqual(["call"]);
+  });
+
   it("only asks to reconnect the business's current accounting provider", async () => {
     const b = await seedBusiness();
     // An old Xero connection left in error after the business moved to QuickBooks.
@@ -352,9 +364,9 @@ describe("PrismaNeedsYouRepository (integration)", () => {
       expect((await repo.list(b.businessId, NOW, 10)).items.some((i) => i.type === "call")).toBe(false);
     });
 
-    it("refuses an alert Home doesn't show (failed to send, or the invoice is paid)", async () => {
+    it("refuses an alert Home doesn't show (not sent yet, or the invoice is paid)", async () => {
       const { b, alert } = await seedHandled();
-      await prisma.message.update({ where: { id: alert }, data: { status: "failed" } });
+      await prisma.message.update({ where: { id: alert }, data: { status: "queued" } });
       expect(await repo.markHandled(b.businessId, alert, NOW)).toBe(false);
 
       const paid = await seedHandled();
@@ -371,6 +383,36 @@ describe("PrismaNeedsYouRepository (integration)", () => {
 
       const replies = (await repo.list(b.businessId, later, 10)).items.filter((i) => i.type === "reply");
       expect(replies.map((r) => r.id)).not.toContain(alert);
+    });
+
+    it("shows one untagged reply that landed on several invoices as one row, and handles it once", async () => {
+      const b = await seedBusiness();
+      const acme = await addCustomer(b, "Acme Co", "ap@acme.test");
+      const sameReply = { repliedAt: daysAgo(1), replyBody: "Paying all three Friday" };
+      const ids: string[] = [];
+      for (const n of [1, 2, 3]) {
+        const inv = await addInvoice(b, acme, { number: `INV-${n}`, balanceCents: 1_000, dueDate: IN_TEN_DAYS });
+        const run = await addRun(b, inv);
+        ids.push(await addMessage(b, { runId: run, invoiceId: inv, customerId: acme, stepId: b.emailStepId, to: "ap@acme.test", ...sameReply }));
+      }
+
+      const before = await repo.list(b.businessId, NOW, 10);
+      expect(before.items.filter((i) => i.type === "reply")).toHaveLength(1);
+      expect(before.total).toBe(1);
+
+      const shown = before.items[0].id;
+      expect(await repo.markHandled(b.businessId, shown, NOW)).toBe(true);
+      const handled = await prisma.message.findMany({ where: { id: { in: ids } }, select: { handledAt: true } });
+      expect(handled.every((m) => m.handledAt?.getTime() === NOW.getTime())).toBe(true);
+    });
+
+    it("leaves a message's last-edited time alone (the bounced-address rule reads it)", async () => {
+      const { b, newReply, alert } = await seedHandled();
+      const before = await prisma.message.findMany({ where: { id: { in: [newReply, alert] } }, select: { id: true, updatedAt: true } });
+      await repo.markHandled(b.businessId, newReply, NOW);
+      await repo.markHandled(b.businessId, alert, NOW);
+      const after = await prisma.message.findMany({ where: { id: { in: [newReply, alert] } }, select: { id: true, updatedAt: true } });
+      expect(after).toEqual(expect.arrayContaining(before));
     });
 
     it("refuses another business's message, a plain message and an unknown id", async () => {
