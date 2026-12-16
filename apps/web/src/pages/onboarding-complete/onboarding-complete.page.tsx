@@ -37,7 +37,7 @@ export function OnboardingCompletePage() {
           <li key={biz.name}>
             <Card className="flex flex-row items-center justify-between gap-0 rounded-lg px-4 py-3">
               <span className="truncate text-foreground">{biz.name}</span>
-              <Badge variant="neutral">{biz.accountingProvider}</Badge>
+              <Badge variant="neutral">{biz.providerLabel}</Badge>
             </Card>
           </li>
         ))}
