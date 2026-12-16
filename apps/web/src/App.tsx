@@ -23,12 +23,14 @@ import { TemplatesPage } from "./pages/templates/templates.page";
 import { TemplateEditorPage } from "./pages/templates/[id]/template-editor.page";
 import { SequenceEditorPage } from "@/pages/sequences/[id]/sequence-editor.page";
 import { SequenceDetailPage } from "@/pages/sequences/[id]/sequence-detail.page";
+import { useClearCacheWhenSignedOut } from "./queries/use-session";
 
 function ClerkTokenBridge() {
   const { getToken } = useAuth();
   useEffect(() => {
     setTokenGetter(() => getToken());
   }, [getToken]);
+  useClearCacheWhenSignedOut();
   return null;
 }
 

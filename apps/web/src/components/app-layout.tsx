@@ -16,6 +16,7 @@ export function AppLayout() {
         onSignOut={vm.signOut}
         isSigningOut={vm.isSigningOut}
         signOutError={vm.signOutError}
+        onCloseMenu={vm.clearSignOutError}
       />
       <Sidebar
         navItems={vm.navItems}
@@ -25,6 +26,7 @@ export function AppLayout() {
         onSignOut={vm.signOut}
         isSigningOut={vm.isSigningOut}
         signOutError={vm.signOutError}
+        onCloseMenu={vm.clearSignOutError}
       />
       {/* pb clears the phone bottom tab bar */}
       <main className="min-w-0 flex-1 pb-[100px] shell:pb-0">

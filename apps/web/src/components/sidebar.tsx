@@ -20,6 +20,7 @@ interface SidebarProps {
   onSignOut: () => void;
   isSigningOut: boolean;
   signOutError: string | null;
+  onCloseMenu: () => void;
 }
 
 /**
@@ -34,6 +35,7 @@ export function Sidebar({
   onSignOut,
   isSigningOut,
   signOutError,
+  onCloseMenu,
 }: SidebarProps) {
   return (
     <aside
@@ -76,6 +78,7 @@ export function Sidebar({
           onSignOut={onSignOut}
           isSigningOut={isSigningOut}
           signOutError={signOutError}
+          onClose={onCloseMenu}
           side="top"
           align="start"
         >

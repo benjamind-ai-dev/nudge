@@ -6,11 +6,6 @@ import type { BusinessWithConnections } from "../api/businesses.api";
 
 vi.mock("@clerk/clerk-react", () => ({ useUser: vi.fn(), useClerk: vi.fn() }));
 vi.mock("../queries/use-session", () => ({ useClearServerCache: vi.fn() }));
-const navigate = vi.fn();
-vi.mock("react-router", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("react-router")>()),
-  useNavigate: () => navigate,
-}));
 vi.mock("../queries/use-businesses", () => ({ useBusinesses: vi.fn() }));
 vi.mock("../lib/hooks/use-active-business-id", () => ({ useActiveBusinessId: vi.fn() }));
 vi.mock("../lib/hooks/use-now", () => ({ useNow: vi.fn() }));
@@ -226,7 +221,6 @@ describe("useAppLayoutViewModel — sign out (RD-18)", () => {
     signOut.mockReset().mockImplementation(async () => {
       calls.push("signOut");
     });
-    navigate.mockReset().mockImplementation(() => calls.push("navigate"));
     clearCache.mockClear();
     vi.mocked(useNow).mockReturnValue(NOW);
     vi.mocked(useUser).mockReturnValue({
@@ -245,11 +239,11 @@ describe("useAppLayoutViewModel — sign out (RD-18)", () => {
     } as unknown as ReturnType<typeof useBusinesses>);
   });
 
-  it("signs out of Clerk, then drops every cached response, then lands on /sign-in", async () => {
+  it("signs out of Clerk with a redirect to /sign-in, then drops every cached response", async () => {
     const { result } = renderHook(() => useAppLayoutViewModel(), { wrapper });
     await act(() => result.current.signOut());
-    expect(calls).toEqual(["signOut", "clearCache", "navigate"]);
-    expect(navigate).toHaveBeenCalledWith("/sign-in", { replace: true });
+    expect(signOut).toHaveBeenCalledWith({ redirectUrl: "/sign-in" });
+    expect(calls).toEqual(["signOut", "clearCache"]);
     expect(result.current.signOutError).toBeNull();
   });
 
@@ -258,8 +252,16 @@ describe("useAppLayoutViewModel — sign out (RD-18)", () => {
     const { result } = renderHook(() => useAppLayoutViewModel(), { wrapper });
     await act(() => result.current.signOut());
     expect(clearCache).not.toHaveBeenCalled();
-    expect(navigate).not.toHaveBeenCalled();
     expect(result.current.signOutError).toBe("Couldn't sign out. Try again.");
+    expect(result.current.isSigningOut).toBe(false);
+  });
+
+  it("forgets an old error once the menu closes", async () => {
+    signOut.mockRejectedValueOnce(new Error("network"));
+    const { result } = renderHook(() => useAppLayoutViewModel(), { wrapper });
+    await act(() => result.current.signOut());
+    act(() => result.current.clearSignOutError());
+    expect(result.current.signOutError).toBeNull();
   });
 
   it("is not signing out until asked", () => {

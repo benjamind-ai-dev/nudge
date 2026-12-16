@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
+import { cn } from "../lib/utils";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -18,6 +19,10 @@ interface AccountMenuProps {
   onSignOut: () => void;
   isSigningOut: boolean;
   signOutError: string | null;
+  /** Called when the menu closes, so an old error isn't shown next time. */
+  onClose: () => void;
+  /** Accessible name when the trigger has no visible text (avatar only). */
+  ariaLabel?: string;
   side?: "top" | "bottom";
   align?: "start" | "end";
 }
@@ -31,17 +36,19 @@ export function AccountMenu({
   onSignOut,
   isSigningOut,
   signOutError,
+  onClose,
+  ariaLabel,
   side = "bottom",
   align = "end",
 }: AccountMenuProps) {
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={(open) => !open && onClose()}>
       <DropdownMenuTrigger
-        aria-label="Account menu"
-        className={
-          "rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 " +
-          (triggerClassName ?? "")
-        }
+        aria-label={ariaLabel}
+        className={cn(
+          "rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+          triggerClassName,
+        )}
       >
         {children}
       </DropdownMenuTrigger>

@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { useLocation } from "react-router";
 import { useClerk, useUser } from "@clerk/clerk-react";
 import { useBusinesses, type BusinessWithConnections } from "../queries/use-businesses";
 import { useClearServerCache } from "../queries/use-session";
@@ -121,11 +121,13 @@ export function useAppLayoutViewModel() {
   const accountName = business?.name ?? user?.fullName ?? "Account";
   const accountEmail = user?.primaryEmailAddress?.emailAddress ?? "";
 
-  // Sign out (RD-18): end the Clerk session first, then drop every cached
-  // response so the next account on this browser never sees this one's data.
+  // Sign out (RD-18): end the Clerk session, then drop every cached response so
+  // the next account on this browser never sees this one's data. Clerk owns the
+  // redirect: with no router wired into ClerkProvider it is a full page load to
+  // /sign-in, which also wipes memory. useClearCacheWhenSignedOut (App root) is
+  // the safety net if the session ends any other way.
   const clerk = useClerk();
   const clearServerCache = useClearServerCache();
-  const navigate = useNavigate();
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
 
@@ -133,15 +135,16 @@ export function useAppLayoutViewModel() {
     setSignOutError(null);
     setIsSigningOut(true);
     try {
-      await clerk.signOut();
+      await clerk.signOut({ redirectUrl: "/sign-in" });
     } catch {
       setIsSigningOut(false);
       setSignOutError("Couldn't sign out. Try again.");
       return;
     }
     clearServerCache();
-    navigate("/sign-in", { replace: true });
-  }, [clerk, clearServerCache, navigate]);
+  }, [clerk, clearServerCache]);
+
+  const clearSignOutError = useCallback(() => setSignOutError(null), []);
 
   return {
     navItems,
@@ -152,5 +155,6 @@ export function useAppLayoutViewModel() {
     signOut,
     isSigningOut,
     signOutError,
+    clearSignOutError,
   };
 }
