@@ -35,7 +35,8 @@ vi.mock("../../lib/hooks/use-active-business-id", () => ({
   useActiveBusinessId: () => activeBusiness,
 }));
 vi.mock("../../lib/hooks/use-now", () => ({ useNow: () => NOW }));
-vi.mock("@clerk/clerk-react", () => ({ useUser: () => ({ user: { firstName: "Sandra" } }) }));
+let firstName: string | null = "Sandra";
+vi.mock("@clerk/clerk-react", () => ({ useUser: () => ({ user: { firstName } }) }));
 
 function makeBuckets(over: Partial<InvoiceBucketTotals> = {}): InvoiceBucketTotals {
   return {
@@ -76,6 +77,7 @@ function makeWin(id: string, customerName: string, amountCents: number, paidAt: 
 }
 
 beforeEach(() => {
+  firstName = "Sandra";
   activeBusiness = { businessId: "biz-1", timezone: TZ, isLoading: false };
   buckets = ok(makeBuckets());
   comingUp = ok({ timezone: TZ, items: [] });
@@ -101,6 +103,13 @@ describe("useHomeViewModel", () => {
     expect(result.current.owed.isLoading).toBe(true);
     expect(result.current.comingUp.isLoading).toBe(true);
     expect(result.current.paid.isLoading).toBe(true);
+  });
+
+  it("capitalises the first name as typed at sign-up, and greets without one", () => {
+    firstName = "benjamin";
+    expect(renderHook(() => useHomeViewModel()).result.current.greeting).toBe("Good morning, Benjamin");
+    firstName = null;
+    expect(renderHook(() => useHomeViewModel()).result.current.greeting).toBe("Good morning");
   });
 
   describe("Owed to you", () => {
@@ -206,7 +215,7 @@ describe("useHomeViewModel", () => {
         timezone: TZ,
         items: [
           makeItem({ runId: "a" }),
-          makeItem({ runId: "b", emailName: "Step 3", customerName: "Kite Studio", invoiceNumber: null, isOwnerAlert: true }),
+          makeItem({ runId: "b", emailName: "Alert to you", customerName: "Kite Studio", invoiceNumber: null, isOwnerAlert: true }),
         ],
       });
       const { result } = renderHook(() => useHomeViewModel());
