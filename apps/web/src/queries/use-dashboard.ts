@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  getComingUp,
   getDashboardSummary,
   listNeedsAttention,
   listRecentWins,
@@ -12,6 +13,8 @@ export const dashboardKeys = {
     ["dashboard", "needs-attention", businessId, limit] as const,
   recentWins: (businessId: string, limit: number) =>
     ["dashboard", "recent-wins", businessId, limit] as const,
+  comingUp: (businessId: string, limit: number) =>
+    ["dashboard", "coming-up", businessId, limit] as const,
 };
 
 export function useDashboardSummary(businessId: string) {
@@ -36,6 +39,15 @@ export function useRecentWins(businessId: string, limit = 5) {
   return useQuery({
     queryKey: dashboardKeys.recentWins(businessId, limit),
     queryFn: ({ signal }) => listRecentWins({ businessId, limit }, { signal }).then((r) => r.data),
+    enabled: Boolean(businessId),
+    staleTime: 30_000,
+  });
+}
+
+export function useComingUp(businessId: string, limit = 10) {
+  return useQuery({
+    queryKey: dashboardKeys.comingUp(businessId, limit),
+    queryFn: ({ signal }) => getComingUp({ businessId, limit }, { signal }).then((r) => r.data),
     enabled: Boolean(businessId),
     staleTime: 30_000,
   });

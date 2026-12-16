@@ -62,7 +62,7 @@ describe("buildNavItems", () => {
   });
 
   it.each([
-    ["/dashboard", "Home"],
+    ["/", "Home"],
     ["/get-paid", "Invoices"],
     ["/reports", "Invoices"],
     ["/sequences", "Follow-ups"],
@@ -72,6 +72,10 @@ describe("buildNavItems", () => {
     ["/settings/billing", "Settings"],
   ])("%s highlights %s only", (path, label) => {
     expect(activeOf(path)).toEqual([label]);
+  });
+
+  it("points Home at / (RD-03)", () => {
+    expect(buildNavItems("/settings").find((i) => i.label === "Home")?.to).toBe("/");
   });
 
   it("does not match a route that only shares a prefix", () => {
@@ -163,6 +167,7 @@ describe("useAppLayoutViewModel", () => {
     vi.mocked(useActiveBusinessId).mockReturnValue({
       businessId: "biz-1",
       senderName: "Northwind",
+      timezone: "America/New_York",
       isLoading: false,
       hasMultiple: false,
     });
@@ -200,6 +205,7 @@ describe("useAppLayoutViewModel", () => {
     vi.mocked(useActiveBusinessId).mockReturnValue({
       businessId: "",
       senderName: "",
+      timezone: "",
       isLoading: true,
       hasMultiple: false,
     });
@@ -226,6 +232,7 @@ describe("useAppLayoutViewModel — sign out (RD-18)", () => {
     vi.mocked(useActiveBusinessId).mockReturnValue({
       businessId: "biz-1",
       senderName: "Northwind",
+      timezone: "America/New_York",
       isLoading: false,
       hasMultiple: false,
     });

@@ -49,7 +49,7 @@ export function Sidebar({
         "shell:sticky shell:top-0 shell:h-screen shell:w-[248px] shell:flex-none shell:flex-col shell:justify-start shell:gap-0.5 shell:border-t-0 shell:border-r shell:px-4 shell:py-[26px]",
       )}
     >
-      <Logo to="/dashboard" className="hidden px-3 pb-7 shell:block" />
+      <Logo to="/" className="hidden px-3 pb-7 shell:block" />
 
       <nav aria-label="Main" className="contents">
         {navItems.map(({ to, label, icon, isActive }) => {

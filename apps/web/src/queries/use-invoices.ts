@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { listInvoices } from "../api/invoices.api";
+import { getInvoiceBuckets, listInvoices } from "../api/invoices.api";
 
 const PAGE_LIMIT = 100;
 // Backstop so a large account can't trigger an unbounded fetch loop.
@@ -36,6 +36,16 @@ export function useCustomerOverdueInvoices(businessId: string, customerId: strin
     queryFn: ({ signal }) =>
       listInvoices({ businessId, customerId, status: "overdue", limit: 100 }, { signal }),
     enabled: Boolean(businessId && customerId),
+    staleTime: 30_000,
+  });
+}
+
+/** Sums and counts per invoice bucket (RD-12): the Home bar and the Invoices tabs. */
+export function useInvoiceBuckets(businessId: string) {
+  return useQuery({
+    queryKey: ["invoices", "buckets", businessId],
+    queryFn: ({ signal }) => getInvoiceBuckets(businessId, { signal }).then((r) => r.data),
+    enabled: Boolean(businessId),
     staleTime: 30_000,
   });
 }
