@@ -30,8 +30,9 @@ vi.mock("../../queries/use-dashboard", () => ({
   useDashboardSummary: () => summary,
   useRecentWins: () => wins,
 }));
+let activeBusiness: { businessId: string; timezone: string; isLoading: boolean };
 vi.mock("../../lib/hooks/use-active-business-id", () => ({
-  useActiveBusinessId: () => ({ businessId: "biz-1", timezone: TZ, isLoading: false }),
+  useActiveBusinessId: () => activeBusiness,
 }));
 vi.mock("../../lib/hooks/use-now", () => ({ useNow: () => NOW }));
 vi.mock("@clerk/clerk-react", () => ({ useUser: () => ({ user: { firstName: "Sandra" } }) }));
@@ -75,6 +76,7 @@ function makeWin(id: string, customerName: string, amountCents: number, paidAt: 
 }
 
 beforeEach(() => {
+  activeBusiness = { businessId: "biz-1", timezone: TZ, isLoading: false };
   buckets = ok(makeBuckets());
   comingUp = ok({ timezone: TZ, items: [] });
   summary = ok(makeSummary(625_000));
@@ -85,6 +87,20 @@ describe("useHomeViewModel", () => {
   it("greets the owner by the time of day in the business's time zone", () => {
     const { result } = renderHook(() => useHomeViewModel());
     expect(result.current.greeting).toBe("Good morning, Sandra");
+  });
+
+  it("shows every section loading, not empty, until the business is known", () => {
+    // Queries are disabled without a business id: they report no data and not loading.
+    activeBusiness = { businessId: "", timezone: "", isLoading: true };
+    const idle = <T,>(): QueryState<T> => ({ data: undefined, isLoading: false, isError: false, refetch: vi.fn() });
+    buckets = idle();
+    comingUp = idle();
+    summary = idle();
+    wins = idle();
+    const { result } = renderHook(() => useHomeViewModel());
+    expect(result.current.owed.isLoading).toBe(true);
+    expect(result.current.comingUp.isLoading).toBe(true);
+    expect(result.current.paid.isLoading).toBe(true);
   });
 
   describe("Owed to you", () => {

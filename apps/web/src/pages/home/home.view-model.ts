@@ -127,7 +127,9 @@ function toPaidRows(wins: RecentWinItem[], now: Date, timeZone: string): PaidRow
 
 export function useHomeViewModel() {
   const { user } = useUser();
-  const { businessId, timezone } = useActiveBusinessId();
+  const { businessId, timezone, isLoading: businessLoading } = useActiveBusinessId();
+  // Without a business the queries are disabled and report "not loading": show skeletons, not empty states.
+  const waitingForBusiness = businessLoading || !businessId;
   const now = useNow();
   // Until the business resolves, fall back to the browser's zone for labels.
   const timeZone = timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -163,7 +165,7 @@ export function useHomeViewModel() {
   );
 
   const section = (q: { isLoading: boolean; isError: boolean; refetch: () => unknown }): SectionState => ({
-    isLoading: q.isLoading,
+    isLoading: waitingForBusiness || q.isLoading,
     isError: q.isError,
     onRetry: () => void q.refetch(),
   });
@@ -179,7 +181,7 @@ export function useHomeViewModel() {
     paid: {
       totalLabel: formatCents(summaryQuery.data?.recoveredThisMonth.totalCents ?? 0),
       rows: paidRows,
-      isLoading: summaryQuery.isLoading || winsQuery.isLoading,
+      isLoading: waitingForBusiness || summaryQuery.isLoading || winsQuery.isLoading,
       isError: summaryQuery.isError || winsQuery.isError,
       onRetry: () => {
         void summaryQuery.refetch();

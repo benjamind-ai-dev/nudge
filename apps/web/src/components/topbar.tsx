@@ -23,7 +23,7 @@ export function Topbar({
 }: TopbarProps) {
   return (
     <header className="sticky top-0 z-10 flex items-center justify-between bg-sidebar px-[18px] py-3.5 shell:hidden">
-      <Logo to="/" />
+      <Logo to="/dashboard" />
       <AccountMenu
         triggerClassName="rounded-full"
         userName={userName}

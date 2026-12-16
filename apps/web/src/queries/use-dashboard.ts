@@ -51,6 +51,8 @@ export function useComingUp(businessId: string, limit = 10) {
     enabled: Boolean(businessId),
     // Refetch whenever Home opens: follow-ups are started and stopped on other pages.
     staleTime: 0,
+    // Keep the list true while Home sits open: sent emails drop off, next steps appear.
+    refetchInterval: 60_000,
   });
 }
 
