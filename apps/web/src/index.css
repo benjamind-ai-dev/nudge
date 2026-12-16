@@ -9,12 +9,6 @@
    The @theme inline block maps variables onto Tailwind utilities.
 --------------------------------------------------------------------------- */
 
-/* There is no dark theme. Leftover `dark:` classes in components must never
-   fire, so the variant only matches inside a `.dark` element (never present)
-   instead of Tailwind's default prefers-color-scheme media query.
-   TODO(RD-01b): remove the leftover `dark:` classes, then this line. */
-@custom-variant dark (&:where(.dark, .dark *));
-
 :root {
   color-scheme: light;
   --radius: 0.625rem; /* 10px panels; buttons/inputs use radius-md (8px) */
