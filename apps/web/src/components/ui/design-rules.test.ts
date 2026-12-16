@@ -11,14 +11,23 @@ const SRC = path.resolve(__dirname, "../..");
 // Everything Tailwind scans in this app: the tracked files (it skips gitignored ones).
 const WEB_ROOT = path.resolve(SRC, "..");
 
-function listFiles(dir: string): string[] {
+const BINARY = /\.(png|jpe?g|gif|webp|ico|woff2?|ttf|otf|pdf)$/i;
+
+function trackedFiles(dir: string): string[] {
   return execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard"], {
     cwd: dir,
     encoding: "utf8",
   })
     .split("\n")
-    .filter((name) => /\.(tsx?|jsx?|html|css)$/.test(name) && !/\.test\.tsx?$/.test(name))
+    .filter((name) => name !== "" && !BINARY.test(name))
     .map((name) => path.join(dir, name));
+}
+
+// Source files only (tests and docs excluded) for the shared-component rules.
+function listFiles(dir: string): string[] {
+  return trackedFiles(dir).filter(
+    (file) => /\.(tsx?|jsx?|html|css)$/.test(file) && !/\.test\.tsx?$/.test(file),
+  );
 }
 
 const SHARED_FILES = [
@@ -28,7 +37,7 @@ const SHARED_FILES = [
 ];
 
 const RAW_PALETTE =
-  /\b(?:bg|text|border|ring|fill|stroke|from|to|outline|decoration)-(?:(?:black|white|slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)\b|\[(?:#|rgb|hsl|oklch))/;
+  /\b(?:bg|text|border(?:-[xytrbl])?|ring|fill|stroke|from|via|to|outline|decoration|divide|caret|accent|placeholder|shadow)-(?:(?:black|white|slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)\b|\[(?:#|rgb|hsl|oklch))/;
 const SHADOW = /(?<![\w-])(?:drop-)?shadow(?:-(?!none\b)[\w[]|(?![\w-]))/;
 const BOLD = /\bfont-(?:semibold|bold|extrabold|black|\[[6-9]00\])|font-weight:\s*(?:[6-9]00|bold)|<(?:b|strong)\b/;
 
@@ -44,7 +53,9 @@ function offenders(files: string[], pattern: RegExp): string[] {
 
 describe("design rules", () => {
   it("has no dark-mode classes anywhere (D10)", () => {
-    expect(offenders(listFiles(WEB_ROOT), /\bdark:/)).toEqual([]);
+    // Every file Tailwind may scan (tests, docs, JSON too), except this guard itself.
+    const files = trackedFiles(WEB_ROOT).filter((file) => file !== __filename);
+    expect(offenders(files, /\bdark:/)).toEqual([]);
   });
 
   it("index.css declares no dark variant or .dark theme", () => {
