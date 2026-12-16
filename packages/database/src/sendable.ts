@@ -4,6 +4,9 @@ import { entitledBusinessWhere } from "./entitlement";
 /** Invoice providers Nudge sends follow-ups for. */
 export const SENDABLE_INVOICE_PROVIDERS = ["quickbooks", "xero"] as const;
 
+/** The connection status a send needs. */
+export const SENDABLE_CONNECTION_STATUS = "connected";
+
 /**
  * Invoice filter for "we may email about this invoice right now". The worker
  * sends by it, and the API's "Coming up" lists by it, so they never disagree:
@@ -25,7 +28,7 @@ export function sendableInvoiceWhere(): Prisma.InvoiceWhereInput {
         connections: {
           some: {
             provider,
-            status: "connected",
+            status: SENDABLE_CONNECTION_STATUS,
             lastSyncedAt: { not: null },
           },
         },

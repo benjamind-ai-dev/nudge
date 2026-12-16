@@ -8,7 +8,11 @@ export {
   entitledAccountWhere,
   entitledBusinessWhere,
 } from "./entitlement";
-export { SENDABLE_INVOICE_PROVIDERS, sendableInvoiceWhere } from "./sendable";
+export {
+  SENDABLE_CONNECTION_STATUS,
+  SENDABLE_INVOICE_PROVIDERS,
+  sendableInvoiceWhere,
+} from "./sendable";
 
 import { PrismaClient } from "@prisma/client";
 

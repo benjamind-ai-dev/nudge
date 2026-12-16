@@ -2,10 +2,11 @@ import { Inject, Injectable, Logger } from "@nestjs/common";
 import {
   PrismaClient,
   Prisma,
+  SENDABLE_CONNECTION_STATUS,
   SENDABLE_INVOICE_PROVIDERS,
   sendableInvoiceWhere,
 } from "@nudge/database";
-import type { ProviderName } from "@nudge/connections-domain";
+import type { ConnectionStatus, ProviderName } from "@nudge/connections-domain";
 import { PRISMA_CLIENT } from "../../../common/database/database.module";
 import {
   isValidChannel,
@@ -87,8 +88,9 @@ const RUN_SELECT = {
   },
 } satisfies Prisma.SequenceRunSelect;
 
-// The shared rule must only name providers the connections domain knows.
+// The shared rule must only name providers and a status the connections domain knows.
 SENDABLE_INVOICE_PROVIDERS satisfies readonly ProviderName[];
+SENDABLE_CONNECTION_STATUS satisfies ConnectionStatus;
 
 type RunRow = Prisma.SequenceRunGetPayload<{ select: typeof RUN_SELECT }>;
 type StepRow = NonNullable<RunRow["currentStep"]>;

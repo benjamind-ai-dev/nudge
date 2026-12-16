@@ -86,7 +86,14 @@ async function seedBusiness(
 async function addRun(
   prisma: PrismaClient,
   f: Fixture,
-  opts: { invoiceNumber: string; stepId: string | null; status: string; sendInMs: number | null },
+  opts: {
+    invoiceNumber: string;
+    stepId: string | null;
+    status: string;
+    sendInMs: number | null;
+    firstStepSkip?: boolean;
+    sentBefore?: boolean;
+  },
 ): Promise<string> {
   const invoice = await prisma.invoice.create({
     data: {
@@ -109,12 +116,27 @@ async function addRun(
       status: opts.status,
       nextSendAt: opts.sendInMs === null ? null : new Date(NOW.getTime() + opts.sendInMs),
       startedAt: new Date(NOW.getTime() - DAY_MS),
+      firstStepSkip: opts.firstStepSkip ?? null,
     },
   });
+  if (opts.sentBefore) {
+    await prisma.message.create({
+      data: {
+        sequenceRunId: run.id,
+        invoiceId: invoice.id,
+        customerId: f.customerId,
+        businessId: f.businessId,
+        channel: "email",
+        body: "Earlier email",
+        status: "sent",
+      },
+    });
+  }
   return run.id;
 }
 
 async function cleanUp(prisma: PrismaClient, accountId: string): Promise<void> {
+  await prisma.message.deleteMany({ where: { business: { accountId } } });
   await prisma.sequenceRun.deleteMany({ where: { invoice: { business: { accountId } } } });
   await prisma.invoice.deleteMany({ where: { business: { accountId } } });
   await prisma.sequenceStep.deleteMany({ where: { sequence: { business: { accountId } } } });
@@ -200,5 +222,25 @@ describe("PrismaComingUpRepository (integration)", () => {
     const result = await repo.list(mine.businessId, UNTIL, 2);
 
     expect(result.items.map((i) => i.invoiceNumber)).toEqual(["INV-M0", "INV-M1"]);
+  });
+
+  it("leaves out a first email the owner chose to skip, but not later ones", async () => {
+    const f = await seed();
+    await addRun(prisma, f, { invoiceNumber: "INV-SKIP", stepId: f.stepIds.named, status: "active", sendInMs: HOUR_MS, firstStepSkip: true });
+    const later = await addRun(prisma, f, { invoiceNumber: "INV-LATER", stepId: f.stepIds.unnamed, status: "active", sendInMs: DAY_MS, firstStepSkip: true, sentBefore: true });
+
+    const result = await repo.list(f.businessId, UNTIL, 20);
+
+    expect(result.items.map((i) => i.runId)).toEqual([later]);
+  });
+
+  it("shows a send that is already due (e.g. after a reconnect) as now, not in the past", async () => {
+    const f = await seed();
+    await addRun(prisma, f, { invoiceNumber: "INV-LATE", stepId: f.stepIds.named, status: "active", sendInMs: -5 * DAY_MS });
+
+    const result = await repo.list(f.businessId, UNTIL, 20);
+
+    expect(result.items).toHaveLength(1);
+    expect(new Date(result.items[0].sendAt).getTime()).toBeGreaterThanOrEqual(NOW.getTime());
   });
 });
