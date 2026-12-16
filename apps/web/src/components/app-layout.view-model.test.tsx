@@ -1,15 +1,15 @@
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { vi, describe, it, expect, beforeEach } from "vitest";
 import { MemoryRouter } from "react-router";
 import type { ReactNode } from "react";
 import type { BusinessWithConnections } from "../api/businesses.api";
 
-vi.mock("@clerk/clerk-react", () => ({ useUser: vi.fn() }));
+vi.mock("@clerk/clerk-react", () => ({ useUser: vi.fn(), useClerk: vi.fn() }));
 vi.mock("../queries/use-businesses", () => ({ useBusinesses: vi.fn() }));
 vi.mock("../lib/hooks/use-active-business-id", () => ({ useActiveBusinessId: vi.fn() }));
 vi.mock("../lib/hooks/use-now", () => ({ useNow: vi.fn() }));
 
-import { useUser } from "@clerk/clerk-react";
+import { useClerk, useUser } from "@clerk/clerk-react";
 import { useBusinesses } from "../queries/use-businesses";
 import { useActiveBusinessId } from "../lib/hooks/use-active-business-id";
 import { useNow } from "../lib/hooks/use-now";
@@ -21,6 +21,13 @@ import {
 } from "./app-layout.view-model";
 
 const NOW = new Date("2026-12-15T12:00:00Z");
+
+function makeUser(overrides: { fullName?: string | null; email?: string } = {}) {
+  const { fullName = "Dana Owner", email = "owner@northwind.test" } = overrides;
+  return { user: { fullName, primaryEmailAddress: { emailAddress: email } } } as unknown as ReturnType<
+    typeof useUser
+  >;
+}
 const minutesBefore = (m: number) => new Date(NOW.getTime() - m * 60_000).toISOString();
 
 function makeBusiness(overrides: Partial<BusinessWithConnections> = {}): BusinessWithConnections {
@@ -151,9 +158,8 @@ describe("useAppLayoutViewModel", () => {
 
   beforeEach(() => {
     vi.mocked(useNow).mockReturnValue(NOW);
-    vi.mocked(useUser).mockReturnValue({
-      user: { fullName: "Dana Owner", primaryEmailAddress: { emailAddress: "owner@northwind.test" } },
-    } as unknown as ReturnType<typeof useUser>);
+    vi.mocked(useUser).mockReturnValue(makeUser());
+    vi.mocked(useClerk).mockReturnValue({ signOut: vi.fn() } as unknown as ReturnType<typeof useClerk>);
     vi.mocked(useActiveBusinessId).mockReturnValue({
       businessId: "biz-1",
       senderName: "Northwind",
@@ -203,5 +209,81 @@ describe("useAppLayoutViewModel", () => {
     const { result } = renderHook(() => useAppLayoutViewModel(), { wrapper: wrapperAt("/dashboard") });
     expect(result.current.accountName).toBe("Dana Owner");
     expect(result.current.syncStatus).toBeNull();
+  });
+});
+
+describe("useAppLayoutViewModel — sign out (RD-18)", () => {
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <MemoryRouter initialEntries={["/dashboard"]}>{children}</MemoryRouter>
+  );
+  const signOut = vi.fn();
+
+  beforeEach(() => {
+    signOut.mockReset().mockResolvedValue(undefined);
+    vi.mocked(useNow).mockReturnValue(NOW);
+    vi.mocked(useUser).mockReturnValue(makeUser());
+    vi.mocked(useClerk).mockReturnValue({ signOut } as unknown as ReturnType<typeof useClerk>);
+    vi.mocked(useActiveBusinessId).mockReturnValue({
+      businessId: "biz-1",
+      senderName: "Northwind",
+      isLoading: false,
+      hasMultiple: false,
+    });
+    vi.mocked(useBusinesses).mockReturnValue({
+      data: [makeBusiness()],
+    } as unknown as ReturnType<typeof useBusinesses>);
+  });
+
+  it("asks Clerk to sign out and land on /sign-in (UserQueryProvider gives each user their own cache)", async () => {
+    const { result } = renderHook(() => useAppLayoutViewModel(), { wrapper });
+    await act(() => result.current.signOut());
+    expect(signOut).toHaveBeenCalledWith({ redirectUrl: "/sign-in" });
+    expect(result.current.signOutError).toBeNull();
+  });
+
+  it("names the signed-in person in the menu, not the business", () => {
+    const { result } = renderHook(() => useAppLayoutViewModel(), { wrapper });
+    expect(result.current.userName).toBe("Dana Owner");
+    expect(result.current.accountName).toBe("Northwind Supply");
+  });
+
+  it("falls back to the email when the person has no name", () => {
+    vi.mocked(useUser).mockReturnValue(makeUser({ fullName: null }));
+    const { result } = renderHook(() => useAppLayoutViewModel(), { wrapper });
+    expect(result.current.userName).toBe("owner@northwind.test");
+  });
+
+  it("keeps the session and the data, and says so, when Clerk fails", async () => {
+    signOut.mockRejectedValueOnce(new Error("network"));
+    const { result } = renderHook(() => useAppLayoutViewModel(), { wrapper });
+    await act(() => result.current.signOut());
+    expect(result.current.signOutError).toBe("Couldn't sign out. Try again.");
+    expect(result.current.isSigningOut).toBe(false);
+  });
+
+  it("forgets an old error when the menu opens again", async () => {
+    signOut.mockRejectedValueOnce(new Error("network"));
+    const { result } = renderHook(() => useAppLayoutViewModel(), { wrapper });
+    await act(() => result.current.signOut());
+    act(() => result.current.onMenuOpen());
+    expect(result.current.signOutError).toBeNull();
+  });
+
+  it("stays 'signing out' after Clerk accepts, so a second click can't fire again", async () => {
+    const { result } = renderHook(() => useAppLayoutViewModel(), { wrapper });
+    await act(() => result.current.signOut());
+    expect(result.current.isSigningOut).toBe(true);
+  });
+
+  it("has no name to show until Clerk knows who is signed in", () => {
+    vi.mocked(useUser).mockReturnValue({ user: undefined } as unknown as ReturnType<typeof useUser>);
+    const { result } = renderHook(() => useAppLayoutViewModel(), { wrapper });
+    expect(result.current.userName).toBeNull();
+  });
+
+  it("is not signing out until asked", () => {
+    const { result } = renderHook(() => useAppLayoutViewModel(), { wrapper });
+    expect(result.current.isSigningOut).toBe(false);
+    expect(signOut).not.toHaveBeenCalled();
   });
 });

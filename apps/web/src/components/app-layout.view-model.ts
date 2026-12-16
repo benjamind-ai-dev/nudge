@@ -1,6 +1,6 @@
-import { useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useLocation } from "react-router";
-import { useUser } from "@clerk/clerk-react";
+import { useClerk, useUser } from "@clerk/clerk-react";
 import { useBusinesses, type BusinessWithConnections } from "../queries/use-businesses";
 import { useActiveBusinessId } from "../lib/hooks/use-active-business-id";
 import { useNow } from "../lib/hooks/use-now";
@@ -120,11 +120,44 @@ export function useAppLayoutViewModel() {
   const accountName = business?.name ?? user?.fullName ?? "Account";
   const accountEmail = user?.primaryEmailAddress?.emailAddress ?? "";
 
+  // The account menu names the person who will be signed out, not the business.
+  // null until Clerk knows who it is.
+  const userName = user?.fullName || accountEmail || null;
+
+  // Sign out (RD-18). Clerk owns the redirect: with no router wired into
+  // ClerkProvider it is a full page load to /sign-in, which wipes memory.
+  // UserQueryProvider (main.tsx) also gives every signed-in user their own query
+  // cache, however the session ends.
+  const clerk = useClerk();
+  const [isSigningOut, setIsSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState<string | null>(null);
+
+  const signOut = useCallback(async () => {
+    setSignOutError(null);
+    setIsSigningOut(true);
+    try {
+      await clerk.signOut({ redirectUrl: "/sign-in" });
+    } catch {
+      setIsSigningOut(false);
+      setSignOutError("Couldn't sign out. Try again.");
+    }
+    // On success the page is unloading to /sign-in: stay "Signing out…" so a
+    // second click can't fire another sign out.
+  }, [clerk]);
+
+  // A failure from an earlier attempt is not news the next time the menu opens.
+  const onMenuOpen = useCallback(() => setSignOutError(null), []);
+
   return {
     navItems,
     syncStatus,
     accountName,
     accountEmail,
     accountInitials: initials(accountName),
+    userName,
+    signOut,
+    isSigningOut,
+    signOutError,
+    onMenuOpen,
   };
 }
