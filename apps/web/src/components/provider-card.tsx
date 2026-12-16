@@ -22,6 +22,7 @@ export function ProviderCard({
   return (
     <Card
       role="button"
+      aria-pressed={selected}
       tabIndex={0}
       onClick={() => onSelect(provider)}
       onKeyDown={(e) => {

@@ -57,7 +57,7 @@ const PROVIDER_LABELS: Record<BusinessWithConnections["accountingProvider"], str
 interface ConnectedBusiness {
   name: string;
   accountingProvider: BusinessWithConnections["accountingProvider"];
-  /** Brand spelling, for display. */
+  /** Provider name; the tag shows it in mono uppercase. */
   providerLabel: string;
 }
 
@@ -98,7 +98,8 @@ export function useOnboardingCompleteViewModel(): OnboardingCompleteViewModel {
       (b) => ({
         name: b.name,
         accountingProvider: b.accountingProvider,
-        providerLabel: PROVIDER_LABELS[b.accountingProvider],
+        // The DB column is free text; show the raw value rather than a blank tag.
+        providerLabel: PROVIDER_LABELS[b.accountingProvider] ?? b.accountingProvider,
       }),
     );
 
