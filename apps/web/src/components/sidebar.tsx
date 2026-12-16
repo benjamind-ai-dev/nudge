@@ -68,11 +68,9 @@ export function Sidebar({
               <Icon className="size-[21px] flex-none shell:size-[18px]" strokeWidth={1.6} />
               <span>{label}</span>
               {count !== null && (
-                <span
-                  aria-label={`${count} need${count === 1 ? "s" : ""} you`}
-                  className="hidden rounded-full bg-sidebar-active px-1.5 font-mono text-[11.5px] text-sidebar-active-foreground shell:ml-auto shell:inline"
-                >
+                <span className="hidden rounded-full bg-sidebar-active px-1.5 font-mono text-[11.5px] text-sidebar-active-foreground shell:ml-auto shell:inline">
                   {count}
+                  <span className="sr-only">{` need${count === 1 ? "s" : ""} you`}</span>
                 </span>
               )}
             </Link>

@@ -533,6 +533,7 @@ describe("useHomeViewModel", () => {
 
         await act(() => result.current.replySheet.onMarkHandled());
         expect(markHandled.mutateAsync).not.toHaveBeenCalled();
+        expect(result.current.replySheet.note).toBe("Updated. Click Mark handled again to clear it.");
         await act(() => result.current.replySheet.onMarkHandled());
         expect(markHandled.mutateAsync).toHaveBeenCalledWith({
           businessId: "biz-1",
@@ -591,6 +592,15 @@ describe("useHomeViewModel", () => {
 
         expect(result.current.replySheet.isOpen).toBe(true);
         expect(result.current.replySheet.note).toBe("Couldn't mark it handled. Try again.");
+      });
+
+      it("can't be closed while saving, so a late answer can't land on another reply", () => {
+        needsYou = ok({ items: [reply], total: 1, isNewAccount: false });
+        markHandled.isPending = true;
+        const { result } = renderHook(() => useHomeViewModel());
+        act(() => result.current.needsYou.onOpenReply("msg-reply"));
+        act(() => result.current.replySheet.onClose());
+        expect(result.current.replySheet.isOpen).toBe(true);
       });
 
       it("closes without saving", () => {

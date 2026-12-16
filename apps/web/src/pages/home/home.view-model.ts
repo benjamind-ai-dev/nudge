@@ -70,6 +70,7 @@ export interface NeedsYouRow {
 
 const CHANGED_NOTE = "Something new came in. Read it before marking it handled.";
 const CHANGED_ROW_NOTE = "Something new came in, so the list was refreshed.";
+const SEEN_NOTE = "Updated. Click Mark handled again to clear it.";
 const RECONNECT_FAILED_NOTE = "Couldn't start reconnecting. Try again.";
 const FAILED_NOTE = "Couldn't mark it handled. Try again.";
 /** Until RD-04 (one-click start), the overdue list is where follow-ups start. */
@@ -376,7 +377,10 @@ export function useHomeViewModel() {
     },
     [items],
   );
-  const onCloseReply = useCallback(() => setOpenReply(null), []);
+  // Not while saving: the answer must land on the reply it was for.
+  const onCloseReply = useCallback(() => {
+    if (!markHandled.isPending) setOpenReply(null);
+  }, [markHandled.isPending]);
 
   // The reply the sheet shows: the one opened, or the newer one that replaced it on that invoice.
   const shownReply = useMemo(() => {
@@ -402,13 +406,15 @@ export function useHomeViewModel() {
     if (replyChanged) {
       // First click after the text changed: it has now been seen; the next click sends.
       setOpenReply({ id: shownReply.id, invoiceId: shownReply.invoiceId, repliedAt: shownReply.repliedAt });
-      setReplyNote(CHANGED_NOTE);
+      setReplyNote(SEEN_NOTE);
       return;
     }
     setReplyNote(null);
-    const result = await handle(shownReply.id, openReply.repliedAt);
-    if (result === "done") setOpenReply(null);
-    else setReplyNote(result === "changed" ? CHANGED_NOTE : FAILED_NOTE);
+    const savingId = shownReply.id;
+    const result = await handle(savingId, openReply.repliedAt);
+    // Apply the answer only to the reply it was for.
+    setOpenReply((current) => (current?.id === savingId && result === "done" ? null : current));
+    if (result !== "done") setReplyNote(result === "changed" ? CHANGED_NOTE : FAILED_NOTE);
   }, [handle, openReply, replyChanged, shownReply]);
 
   const onReconnect = useCallback(async () => {
