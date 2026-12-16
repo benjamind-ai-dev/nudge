@@ -143,7 +143,9 @@ export function useHomeViewModel() {
     const base = greetingFor(zonedParts(now, timeZone).hour);
     const name = user?.firstName?.trim();
     // Names come as typed at sign-up ("benjamin"): show the first letter capitalised.
-    return name ? `${base}, ${name.charAt(0).toUpperCase()}${name.slice(1)}` : base;
+    if (!name) return base;
+    const [first = "", ...rest] = name; // by code point, so no character is split
+    return `${base}, ${first.toLocaleUpperCase()}${rest.join("")}`;
   }, [now, timeZone, user?.firstName]);
 
   const owed = useMemo(() => {

@@ -215,7 +215,7 @@ describe("useHomeViewModel", () => {
         timezone: TZ,
         items: [
           makeItem({ runId: "a" }),
-          makeItem({ runId: "b", emailName: "Step 3", customerName: "Kite Studio", invoiceNumber: null, isOwnerAlert: true }),
+          makeItem({ runId: "b", emailName: "Alert to you", customerName: "Kite Studio", invoiceNumber: null, isOwnerAlert: true }),
         ],
       });
       const { result } = renderHook(() => useHomeViewModel());

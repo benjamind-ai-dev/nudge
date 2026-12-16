@@ -95,8 +95,11 @@ function toDomain(run: RunRow, now: Date): ComingUpItem | null {
     invoiceId: run.invoice.id,
     invoiceNumber: run.invoice.invoiceNumber,
     customerName: run.invoice.customer.companyName,
-    // A step with no saved email gets a readable name: "Reminder 2" (was "Step 2").
-    emailName: run.currentStep.template?.name ?? `Reminder ${run.currentStep.stepOrder}`,
+    // A step with no saved email gets a readable name. Its number is the step's
+    // place in the follow-up, the same number the follow-up timeline shows.
+    emailName:
+      run.currentStep.template?.name ??
+      (run.currentStep.isOwnerAlert ? "Alert to you" : `Reminder ${run.currentStep.stepOrder}`),
     isOwnerAlert: run.currentStep.isOwnerAlert,
     sendAt: sendAt.toISOString(),
   };

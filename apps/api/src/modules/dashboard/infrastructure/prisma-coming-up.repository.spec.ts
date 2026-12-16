@@ -183,7 +183,7 @@ describe("PrismaComingUpRepository (integration)", () => {
       sendAt: new Date(NOW.getTime() + HOUR_MS).toISOString(),
     });
     expect(result.items[1].emailName).toBe("Second reminder");
-    expect(result.items[2]).toMatchObject({ emailName: "Reminder 3", isOwnerAlert: true });
+    expect(result.items[2]).toMatchObject({ emailName: "Alert to you", isOwnerAlert: true });
   });
 
   it("leaves out runs the worker is holding: disconnected books or an unpaid account", async () => {
