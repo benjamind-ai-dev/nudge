@@ -1,10 +1,20 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "@clerk/clerk-react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { shouldRetryQuery } from "../api/client";
 
-function makeQueryClient(): QueryClient {
-  return new QueryClient({
+/** Home's "Needs you" list (and the sidebar count): see queries/use-dashboard.ts. */
+const NEEDS_YOU_KEY = ["dashboard", "needs-you"] as const;
+
+export function makeQueryClient(): QueryClient {
+  const client: QueryClient = new QueryClient({
+    // Almost any saved change (starting follow-ups, a sequence, a dispute, a
+    // handled row) can add or clear a "Needs you" row, and the sidebar shows its
+    // count on every page: refresh it after every change rather than listing
+    // each mutation by hand.
+    mutationCache: new MutationCache({
+      onSuccess: () => void client.invalidateQueries({ queryKey: NEEDS_YOU_KEY }),
+    }),
     defaultOptions: {
       queries: {
         // Never retry 4xx (esp. 429) — backing off is the fix, not more requests.
@@ -17,6 +27,7 @@ function makeQueryClient(): QueryClient {
       },
     },
   });
+  return client;
 }
 
 interface Scope {

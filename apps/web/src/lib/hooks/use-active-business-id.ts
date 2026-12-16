@@ -7,6 +7,8 @@ interface ActiveBusiness {
   senderName: string;
   /** The active business's IANA time zone; "" until resolved. */
   timezone: string;
+  /** The active business's accounting system; "" until resolved. */
+  provider: "quickbooks" | "xero" | "";
   isLoading: boolean;
   /** The account has more than one business — drives the deferred labeled view. */
   hasMultiple: boolean;
@@ -31,6 +33,7 @@ export function useActiveBusinessId(): ActiveBusiness {
     businessId: active?.id ?? "",
     senderName: active?.senderName ?? "",
     timezone: active?.timezone ?? "",
+    provider: active?.accountingProvider ?? "",
     isLoading,
     hasMultiple: businesses.length > 1,
   };

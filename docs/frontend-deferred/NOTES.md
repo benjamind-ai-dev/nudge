@@ -97,3 +97,9 @@ The Reports aging table + Dashboard would link rows to it. Rows are currently
 **To build:** an invoice detail page at `/invoices/:id`, then re-enable row
 click in `aging-report-table.tsx` (navigate to `/invoices/${id}`) and wire the
 detail view model to `getInvoice`.
+
+## Home "Needs you" → View invoice (RD-03 2b)
+**Blocked on:** the Invoices page with an invoice view (RD-02; `/invoices` redirects to `/get-paid` today).
+**Today:** DISPUTED rows have no button; CALL rows have only "Mark called"; the reply sheet has no "View invoice". Every row already carries `invoiceId` (`NeedsYouItem` in `apps/web/src/api/dashboard.api.ts`).
+**To build when RD-02 lands:** add a `{ kind: "link", label: "View invoice", to: <invoice route> }` action in `toNeedsYouRow` (`apps/web/src/pages/home/home.view-model.ts`) for DISPUTED and CALL (CALL keeps "Mark called"), and a "View invoice" button in `components/home/reply-sheet.tsx`, as in the prototype (`.superpowers/prototype/home/test/home.html`, `reply.html`).
+**Also waiting:** OVERDUE "Start follow-ups" goes to `/get-paid` until RD-04's one-click start; BOUNCED "Fix in QuickBooks/Xero" opens the provider's customer list until RD-10 deep-links the customer; day-one step 3 previews emails until LR-02 adds "Send yourself a test".

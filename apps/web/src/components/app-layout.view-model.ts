@@ -4,6 +4,8 @@ import { useClerk, useUser } from "@clerk/clerk-react";
 import { useBusinesses, type BusinessWithConnections } from "../queries/use-businesses";
 import { useActiveBusinessId } from "../lib/hooks/use-active-business-id";
 import { useNow } from "../lib/hooks/use-now";
+import { providerName } from "../lib/provider";
+import { useNeedsYou } from "../queries/use-dashboard";
 
 export type NavIcon = "home" | "invoices" | "follow-ups" | "settings";
 
@@ -12,6 +14,8 @@ export interface ShellNavItem {
   label: string;
   icon: NavIcon;
   isActive: boolean;
+  /** Home only: how many things need the owner. Null hides the badge. */
+  count: number | null;
 }
 
 export interface SyncStatus {
@@ -45,20 +49,12 @@ function isUnder(pathname: string, base: string): boolean {
   return pathname === base || pathname.startsWith(`${base}/`);
 }
 
-export function buildNavItems(pathname: string): ShellNavItem[] {
+export function buildNavItems(pathname: string, homeCount: number | null = null): ShellNavItem[] {
   return NAV.map(({ matches, ...item }) => ({
     ...item,
     isActive: matches.some((m) => isUnder(pathname, m)),
+    count: item.icon === "home" && homeCount ? homeCount : null,
   }));
-}
-
-const PROVIDER_NAMES: Record<string, string> = {
-  quickbooks: "QuickBooks",
-  xero: "Xero",
-};
-
-function providerName(provider: string): string {
-  return PROVIDER_NAMES[provider] ?? provider;
 }
 
 function relativeAgo(then: Date, now: Date): string {
@@ -112,7 +108,9 @@ export function useAppLayoutViewModel() {
   const now = useNow();
 
   const business = businesses?.find((b) => b.id === businessId);
-  const navItems = useMemo(() => buildNavItems(pathname), [pathname]);
+  // Same query (and cache) as Home's "Needs you" list, so the two never disagree.
+  const homeCount = useNeedsYou(businessId).data?.total ?? null;
+  const navItems = useMemo(() => buildNavItems(pathname, homeCount), [pathname, homeCount]);
   const syncStatus = useMemo(() => describeSync(business, now), [business, now]);
 
   // User card: the business on top (what the owner thinks of as "the account"),
