@@ -7,12 +7,15 @@ import { describe, expect, it } from "vitest";
 // is built from. Old pages that RD-08 deletes are not checked by rule 2.
 
 const SRC = path.resolve(__dirname, "../..");
+// Everything Tailwind scans in this app (it skips node_modules and build output).
+const WEB_ROOT = path.resolve(SRC, "..");
+const SKIP_DIRS = new Set(["node_modules", "dist", "coverage", ".turbo"]);
 
 function listFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const full = path.join(dir, name);
-    if (statSync(full).isDirectory()) return listFiles(full);
-    return /\.(tsx?|css)$/.test(name) && !/\.test\.tsx?$/.test(name) ? [full] : [];
+    if (statSync(full).isDirectory()) return SKIP_DIRS.has(name) ? [] : listFiles(full);
+    return /\.(tsx?|jsx?|html|css)$/.test(name) && !/\.test\.tsx?$/.test(name) ? [full] : [];
   });
 }
 
@@ -23,7 +26,9 @@ const SHARED_FILES = [
 ];
 
 const RAW_PALETTE =
-  /\b(?:bg|text|border|ring|fill|stroke|from|to)-(?:black|white|slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)\b(?:-\d{2,3})?/;
+  /\b(?:bg|text|border|ring|fill|stroke|from|to|outline|decoration)-(?:(?:black|white|slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)\b|\[(?:#|rgb|hsl|oklch))/;
+const SHADOW = /(?<![\w-])shadow(?:-(?!none\b)[\w[]|(?![\w-]))/;
+const BOLD = /\bfont-(?:semibold|bold|extrabold|black|\[[6-9]00\])/;
 
 function offenders(files: string[], pattern: RegExp): string[] {
   return files.flatMap((file) =>
@@ -37,7 +42,7 @@ function offenders(files: string[], pattern: RegExp): string[] {
 
 describe("design rules", () => {
   it("has no dark-mode classes anywhere (D10)", () => {
-    expect(offenders(listFiles(SRC), /\bdark:/)).toEqual([]);
+    expect(offenders(listFiles(WEB_ROOT), /\bdark:/)).toEqual([]);
   });
 
   it("index.css declares no dark variant or .dark theme", () => {
@@ -47,11 +52,11 @@ describe("design rules", () => {
   });
 
   it("shared components use no shadows", () => {
-    expect(offenders(SHARED_FILES, /(?<![\w-])shadow(?:-(?:xs|sm|md|lg|xl|2xl))?(?![\w-])/)).toEqual([]);
+    expect(offenders(SHARED_FILES, SHADOW)).toEqual([]);
   });
 
   it("shared components use no bold", () => {
-    expect(offenders(SHARED_FILES, /\bfont-(?:semibold|bold|extrabold|black)\b/)).toEqual([]);
+    expect(offenders(SHARED_FILES, BOLD)).toEqual([]);
   });
 
   it("shared components use tokens, not raw palette colors", () => {

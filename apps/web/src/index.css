@@ -50,6 +50,7 @@
   --ring: #bccbda;
   --selected: #f3f2ef;
   --field: #ffffff;
+  --overlay: rgba(25, 22, 28, 0.32);
 
   --sidebar: #edf0f3;
   --sidebar-foreground: #5b6673;
@@ -110,6 +111,7 @@
   --color-ring: var(--ring);
   --color-selected: var(--selected);
   --color-field: var(--field);
+  --color-overlay: var(--overlay);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-active: var(--sidebar-active);
