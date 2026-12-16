@@ -81,7 +81,6 @@ export function Sidebar({
           isSigningOut={isSigningOut}
           signOutError={signOutError}
           onOpen={onMenuOpen}
-          ariaLabel="Account menu"
           side="top"
           align="start"
         >

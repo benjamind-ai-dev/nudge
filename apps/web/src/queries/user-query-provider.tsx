@@ -52,7 +52,15 @@ function useUserScopedQueryClient(): { client: QueryClient; generation: number }
     // previous renders"): React re-renders right away, before children render.
     // A remount mid sign-in is safe: clerk-js (setActive) drives the redirect
     // outside React, and a fresh <SignIn> with a session redirects onward too.
-    current = { owner: userId, client: makeQueryClient(), generation: scope.generation + 1 };
+    const untouchedFirstLoad =
+      scope.owner === undefined &&
+      scope.client.getQueryCache().getAll().length === 0 &&
+      scope.client.getMutationCache().getAll().length === 0;
+    current = untouchedFirstLoad
+      ? // Clerk's first answer on a page load: nothing was cached or sent while
+        // it loaded, so there is nothing to replace. Don't mount the app twice.
+        { ...scope, owner: userId }
+      : { owner: userId, client: makeQueryClient(), generation: scope.generation + 1 };
     setScope(current);
   }
 

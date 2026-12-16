@@ -78,6 +78,23 @@ describe("UserQueryProvider (RD-18): one query cache per signed-in user", () => 
     expect(pageText()).toBe("user_b's invoices");
   });
 
+  it("a normal page load mounts once: nothing cached while Clerk loaded, nothing to replace", () => {
+    session(undefined);
+    const { rerender } = render(
+      <UserQueryProvider>
+        <p data-testid="page">loading</p>
+      </UserQueryProvider>,
+    );
+    const before = screen.getByTestId("page");
+    session("user_a");
+    rerender(
+      <UserQueryProvider>
+        <p data-testid="page">loading</p>
+      </UserQueryProvider>,
+    );
+    expect(screen.getByTestId("page")).toBe(before);
+  });
+
   it("data cached while Clerk was still loading never reaches the first user", async () => {
     currentUser = "nobody";
     session(undefined);
