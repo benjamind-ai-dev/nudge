@@ -32,7 +32,7 @@ export function Topbar({
         isSigningOut={isSigningOut}
         signOutError={signOutError}
         onOpen={onMenuOpen}
-        ariaLabel={userName ? `Account menu for ${userName}` : "Account menu"}
+        ariaLabel="Account menu"
       >
         <Avatar initials={accountInitials} />
       </AccountMenu>

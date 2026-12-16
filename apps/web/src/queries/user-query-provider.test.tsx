@@ -78,26 +78,28 @@ describe("UserQueryProvider (RD-18): one query cache per signed-in user", () => 
     expect(pageText()).toBe("user_b's invoices");
   });
 
-  it("signing in from signed out keeps the screen mounted (no remount mid sign-in)", async () => {
+  it("data cached while Clerk was still loading never reaches the first user", async () => {
+    currentUser = "nobody";
     session(undefined);
     const { rerender } = render(<App tick={0} />);
-    session(null);
-    rerender(<App tick={1} />);
-    const before = screen.getByTestId("page");
+    await waitFor(() => expect(pageText()).toBe("nobody's invoices"));
+    currentUser = "user_a";
     session("user_a");
-    rerender(<App tick={2} />);
-    expect(screen.getByTestId("page")).toBe(before);
-    expect(new Set(clients).size).toBe(1);
+    rerender(<App tick={1} />);
+    expect(pageText()).not.toBe("nobody's invoices");
+    await waitFor(() => expect(pageText()).toBe("user_a's invoices"));
   });
 
-  it("a response cached while signed out is not served to whoever signs in", async () => {
+  it("a response cached or still arriving while signed out is not served to whoever signs in", async () => {
     session(null);
     const { rerender } = render(<App tick={0} />);
-    const client = clients[0];
-    act(() => client.setQueryData(["leftover"], "signed-out 401"));
+    const signedOutClient = clients[0];
     session("user_a");
     rerender(<App tick={1} />);
-    await waitFor(() => expect(client.getQueryData(["leftover"])).toBeUndefined());
+    // A late signed-out response lands in the old client, not the user's.
+    act(() => signedOutClient.setQueryData(["invoices"], "signed-out 401"));
+    await waitFor(() => expect(pageText()).toBe("user_a's invoices"));
+    expect(clients.at(-1)).not.toBe(signedOutClient);
   });
 
   it("a page that mounts in the same render as sign-in still loads", async () => {

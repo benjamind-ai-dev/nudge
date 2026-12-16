@@ -159,6 +159,7 @@ describe("useAppLayoutViewModel", () => {
   beforeEach(() => {
     vi.mocked(useNow).mockReturnValue(NOW);
     vi.mocked(useUser).mockReturnValue(makeUser());
+    vi.mocked(useClerk).mockReturnValue({ signOut: vi.fn() } as unknown as ReturnType<typeof useClerk>);
     vi.mocked(useActiveBusinessId).mockReturnValue({
       businessId: "biz-1",
       senderName: "Northwind",

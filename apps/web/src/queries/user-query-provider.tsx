@@ -27,13 +27,14 @@ interface Scope {
 }
 
 /**
- * One query cache per signed-in user (RD-18). When Clerk's user changes from
- * one user to another (sign out, a straight switch, another tab), a brand-new
- * client is made during render, before anything below reads it, and the tree
- * under it remounts. Nothing of the previous user's (cached data, screens on
- * show, or a save still in flight) can reach the next one. Signing in from
- * signed out keeps the client (no remount mid sign-in) but empties it. While
- * Clerk reloads (userId undefined) the current cache is kept.
+ * One query cache per signed-in user (RD-18). Whenever Clerk knows a different
+ * user from the one the cache belongs to (signed out counts as one), a
+ * brand-new client is made during render and the tree under it remounts.
+ * Nothing from before (cached data, screens on show, a request or save still in
+ * flight) can reach the next user. While Clerk reloads (userId undefined) the
+ * current cache is kept.
+ *
+ * Lives in queries/ because it is the app's QueryClient setup.
  */
 function useUserScopedQueryClient(): { client: QueryClient; generation: number } {
   const { userId } = useAuth();
@@ -45,18 +46,13 @@ function useUserScopedQueryClient(): { client: QueryClient; generation: number }
 
   let current = scope;
   if (userId !== undefined && userId !== scope.owner) {
-    if (scope.owner === null) {
-      // Signing in on the kept client: drop anything cached while signed out
-      // (e.g. 401s) before any screen reads it. Idempotent, so safe in render.
-      scope.client.clear();
-    }
-    current =
-      scope.owner === undefined || scope.owner === null
-        ? // Nobody owned this cache: keep it, don't remount a finishing sign-in.
-          { ...scope, owner: userId }
-        : { owner: userId, client: makeQueryClient(), generation: scope.generation + 1 };
-    // Adjusting state during render (React's "store info from previous renders"
-    // pattern): React re-renders right away, before any child renders.
+    // Clerk now knows someone other than the cache's owner (the first load, a
+    // sign in, a sign out or a switch): start a fresh cache and remount, before
+    // any child reads it. Adjusting state during render ("store info from
+    // previous renders"): React re-renders right away, before children render.
+    // A remount mid sign-in is safe: clerk-js (setActive) drives the redirect
+    // outside React, and a fresh <SignIn> with a session redirects onward too.
+    current = { owner: userId, client: makeQueryClient(), generation: scope.generation + 1 };
     setScope(current);
   }
 
