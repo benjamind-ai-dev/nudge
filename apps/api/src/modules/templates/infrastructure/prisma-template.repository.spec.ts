@@ -80,8 +80,11 @@ describe("PrismaTemplateRepository (integration)", () => {
   });
 
   afterEach(async () => {
-    await prisma.customerTemplate.deleteMany({});
-    await prisma.template.deleteMany({});
+    // Only this test's businesses: a global wipe races other integration
+    // suites running in parallel on the same test database.
+    const mine = { in: [businessId, otherBusinessId] };
+    await prisma.customerTemplate.deleteMany({ where: { template: { businessId: mine } } });
+    await prisma.template.deleteMany({ where: { businessId: mine } });
     await prisma.customer.deleteMany({ where: { businessId } });
     await prisma.business.deleteMany({ where: { id: { in: [businessId, otherBusinessId] } } });
     await prisma.account.deleteMany({ where: { id: accountId } });
