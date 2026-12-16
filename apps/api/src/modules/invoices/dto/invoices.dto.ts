@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { INVOICE_BUCKETS } from "@nudge/shared";
 
 const invoiceStatusEnum = z.enum([
   "open",
@@ -31,6 +32,7 @@ export const listInvoicesQuerySchema = z
     maxAmount: z.coerce.number().int().nonnegative().optional(),
     dueBefore: z.coerce.date().optional(),
     dueAfter: z.coerce.date().optional(),
+    followUpState: z.enum(INVOICE_BUCKETS).optional(),
     sortBy: sortByEnum.default("due_date"),
     sortOrder: sortOrderEnum.default("desc"),
   })
@@ -49,6 +51,11 @@ export const listInvoicesQuerySchema = z
     { message: "dueAfter must be <= dueBefore", path: ["dueAfter"] },
   );
 export type ListInvoicesQuery = z.infer<typeof listInvoicesQuerySchema>;
+
+export const invoiceBucketsQuerySchema = z.object({
+  businessId: z.string().uuid(),
+});
+export type InvoiceBucketsQuery = z.infer<typeof invoiceBucketsQuerySchema>;
 
 export const getInvoiceQuerySchema = z.object({
   businessId: z.string().uuid(),

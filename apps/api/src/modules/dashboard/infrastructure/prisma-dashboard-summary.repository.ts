@@ -1,13 +1,13 @@
 import { Inject, Injectable } from "@nestjs/common";
 import type { PrismaClient } from "@nudge/database";
 import { PRISMA_CLIENT } from "../../../common/database/database.module";
+import { unpaidInvoiceWhere } from "../../../common/invoices/invoice-buckets";
 import type {
   AgingBuckets,
   Outstanding,
 } from "../domain/dashboard-summary.entity";
 import type { DashboardSummaryRepository } from "../domain/dashboard-summary.repository";
 
-const OPEN_STATUSES = ["open", "overdue", "partial"] as const;
 
 interface AgingRow {
   current_count: bigint;
@@ -44,10 +44,8 @@ export class PrismaDashboardSummaryRepository implements DashboardSummaryReposit
 
   async getOutstanding(businessId: string): Promise<Outstanding> {
     const result = await this.prisma.invoice.aggregate({
-      where: {
-        businessId,
-        status: { in: [...OPEN_STATUSES] },
-      },
+      // Same base as the invoice buckets, so the three unpaid buckets sum to it.
+      where: unpaidInvoiceWhere(businessId),
       _sum: { balanceDueCents: true },
       _count: { _all: true },
     });
@@ -126,6 +124,7 @@ export class PrismaDashboardSummaryRepository implements DashboardSummaryReposit
       FROM invoices
       WHERE business_id = ${businessId}::uuid
         AND status IN ('open', 'overdue', 'partial')
+        AND balance_due_cents > 0 -- same unpaid base as Outstanding (unpaidInvoiceWhere)
     `;
     const r = rows[0];
     return {

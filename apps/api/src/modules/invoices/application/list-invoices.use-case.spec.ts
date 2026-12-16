@@ -37,6 +37,7 @@ const createMockRepo = (
   } satisfies InvoiceListResult),
   findDetailById: jest.fn(),
   findForPaymentLink: jest.fn(),
+  getBucketTotals: jest.fn(),
   updatePaymentLinkUrl: jest.fn(),
   ...overrides,
 });

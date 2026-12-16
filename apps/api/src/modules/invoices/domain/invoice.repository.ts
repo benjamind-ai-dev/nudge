@@ -5,6 +5,7 @@ import type {
   InvoiceSortOrder,
   InvoiceStatus,
 } from "./invoice.entity";
+import type { InvoiceBucket, InvoiceBucketTotals } from "@nudge/shared";
 
 export const INVOICE_REPOSITORY = Symbol("InvoiceRepository");
 
@@ -19,6 +20,10 @@ export interface InvoiceListFilter {
   maxAmount?: number;
   dueBefore?: Date;
   dueAfter?: Date;
+  /** One of the shared buckets (RD-12): the Invoices tabs. */
+  followUpState?: InvoiceBucket;
+  /** The moment "today" is taken from for `followUpState`. Defaults to now. */
+  asOf?: Date;
   sortBy: InvoiceSortField;
   sortOrder: InvoiceSortOrder;
 }
@@ -45,6 +50,7 @@ export interface InvoicePaymentLinkContext {
 
 export interface InvoiceRepository {
   findManyByFilter(filter: InvoiceListFilter): Promise<InvoiceListResult>;
+  getBucketTotals(businessId: string, now: Date): Promise<InvoiceBucketTotals>;
   findDetailById(id: string, businessId: string): Promise<InvoiceDetail | null>;
   findForPaymentLink(
     id: string,

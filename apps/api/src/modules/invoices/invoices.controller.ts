@@ -14,14 +14,17 @@ import { ListInvoicesUseCase } from "./application/list-invoices.use-case";
 import { GetInvoiceUseCase } from "./application/get-invoice.use-case";
 import { CreatePaymentLinkUseCase } from "./application/create-payment-link.use-case";
 import { StartFollowUpUseCase } from "./application/start-follow-up.use-case";
+import { GetInvoiceBucketsUseCase } from "./application/get-invoice-buckets.use-case";
 import {
   createPaymentLinkQuerySchema,
   getInvoiceQuerySchema,
+  invoiceBucketsQuerySchema,
   listInvoicesQuerySchema,
   startFollowUpQuerySchema,
   startFollowUpBodySchema,
   type CreatePaymentLinkQuery,
   type GetInvoiceQuery,
+  type InvoiceBucketsQuery,
   type ListInvoicesQuery,
   type StartFollowUpQuery,
   type StartFollowUpBody,
@@ -34,6 +37,7 @@ export class InvoicesController {
     private readonly getInvoice: GetInvoiceUseCase,
     private readonly createPaymentLink: CreatePaymentLinkUseCase,
     private readonly startFollowUp: StartFollowUpUseCase,
+    private readonly getBuckets: GetInvoiceBucketsUseCase,
     private readonly businessAuth: BusinessAuthorizationService,
   ) {}
 
@@ -45,6 +49,18 @@ export class InvoicesController {
   ) {
     await this.businessAuth.assertCallerOwnsBusiness(clerkUserId, query.businessId);
     return this.listInvoices.execute(query);
+  }
+
+  // Declared before GET :id so "buckets" is never read as an invoice id.
+  @Get("buckets")
+  async buckets(
+    @AccountId() clerkUserId: string,
+    @Query(new ZodValidationPipe(invoiceBucketsQuerySchema))
+    query: InvoiceBucketsQuery,
+  ) {
+    await this.businessAuth.assertCallerOwnsBusiness(clerkUserId, query.businessId);
+    const data = await this.getBuckets.execute(query.businessId);
+    return { data };
   }
 
   @Get(":id")

@@ -9,6 +9,7 @@ import { ListInvoicesUseCase } from "./application/list-invoices.use-case";
 import { GetInvoiceUseCase } from "./application/get-invoice.use-case";
 import { CreatePaymentLinkUseCase } from "./application/create-payment-link.use-case";
 import { StartFollowUpUseCase } from "./application/start-follow-up.use-case";
+import { GetInvoiceBucketsUseCase } from "./application/get-invoice-buckets.use-case";
 import { InvoicesController } from "./invoices.controller";
 
 @Module({
@@ -18,6 +19,7 @@ import { InvoicesController } from "./invoices.controller";
     GetInvoiceUseCase,
     CreatePaymentLinkUseCase,
     StartFollowUpUseCase,
+    GetInvoiceBucketsUseCase,
     { provide: INVOICE_REPOSITORY, useClass: PrismaInvoiceRepository },
     { provide: STRIPE_PAYMENT_LINK_SERVICE, useClass: StripePaymentLinkAdapter },
     { provide: START_FOLLOW_UP_REPOSITORY, useClass: PrismaStartFollowUpRepository },

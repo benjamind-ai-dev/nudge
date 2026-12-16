@@ -41,6 +41,7 @@ const createMockRepo = (
   findManyByFilter: jest.fn(),
   findDetailById: jest.fn().mockResolvedValue(null),
   findForPaymentLink: jest.fn(),
+  getBucketTotals: jest.fn(),
   updatePaymentLinkUrl: jest.fn(),
   ...overrides,
 });

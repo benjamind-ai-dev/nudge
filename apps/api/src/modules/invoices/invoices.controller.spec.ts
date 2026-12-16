@@ -6,6 +6,7 @@ import { InvoicesController } from "./invoices.controller";
 import { ListInvoicesUseCase } from "./application/list-invoices.use-case";
 import { GetInvoiceUseCase } from "./application/get-invoice.use-case";
 import { CreatePaymentLinkUseCase } from "./application/create-payment-link.use-case";
+import { GetInvoiceBucketsUseCase } from "./application/get-invoice-buckets.use-case";
 import { StartFollowUpUseCase } from "./application/start-follow-up.use-case";
 import { BusinessAuthorizationService } from "../../common/auth-context/business-authorization.service";
 import {
@@ -81,6 +82,7 @@ describe("InvoicesController", () => {
   let getUseCase: { execute: jest.Mock };
   let payLinkUseCase: { execute: jest.Mock };
   let startFollowUpUseCase: { execute: jest.Mock };
+  let bucketsUseCase: { execute: jest.Mock };
   let businessAuth: { assertCallerOwnsBusiness: jest.Mock };
 
   beforeEach(async () => {
@@ -88,6 +90,7 @@ describe("InvoicesController", () => {
     getUseCase = { execute: jest.fn() };
     payLinkUseCase = { execute: jest.fn() };
     startFollowUpUseCase = { execute: jest.fn() };
+    bucketsUseCase = { execute: jest.fn() };
     businessAuth = { assertCallerOwnsBusiness: jest.fn().mockResolvedValue(undefined) };
 
     const module = await Test.createTestingModule({
@@ -97,6 +100,7 @@ describe("InvoicesController", () => {
         { provide: GetInvoiceUseCase, useValue: getUseCase },
         { provide: CreatePaymentLinkUseCase, useValue: payLinkUseCase },
         { provide: StartFollowUpUseCase, useValue: startFollowUpUseCase },
+        { provide: GetInvoiceBucketsUseCase, useValue: bucketsUseCase },
         { provide: BusinessAuthorizationService, useValue: businessAuth },
       ],
     }).compile();
@@ -196,6 +200,30 @@ describe("InvoicesController", () => {
       );
     });
 
+    it("forwards the followUpState bucket filter", async () => {
+      listUseCase.execute.mockResolvedValue({
+        data: [],
+        pagination: { limit: 25, total: 0, nextCursor: null, hasMore: false },
+      });
+
+      await request(app.getHttpServer())
+        .get("/v1/invoices")
+        .query({ businessId: BIZ_ID, followUpState: "not_followed_up" })
+        .expect(200);
+
+      expect(listUseCase.execute).toHaveBeenCalledWith(
+        expect.objectContaining({ followUpState: "not_followed_up" }),
+      );
+    });
+
+    it("returns 400 for an unknown followUpState", async () => {
+      await request(app.getHttpServer())
+        .get("/v1/invoices")
+        .query({ businessId: BIZ_ID, followUpState: "overdue" })
+        .expect(400);
+      expect(listUseCase.execute).not.toHaveBeenCalled();
+    });
+
     it("accepts disputed as a status filter", async () => {
       listUseCase.execute.mockResolvedValue({
         data: [],
@@ -221,6 +249,45 @@ describe("InvoicesController", () => {
       expect(listUseCase.execute).toHaveBeenCalledWith(
         expect.objectContaining({ sortBy: "paid_at", sortOrder: "desc" }),
       );
+    });
+  });
+
+  describe("GET /v1/invoices/buckets", () => {
+    const totals = {
+      notDue: { totalCents: 33_333, count: 3 },
+      followingUp: { totalCents: 94_444, count: 3 },
+      notFollowedUp: { totalCents: 215_555, count: 4, oldestDaysOverdue: 40 },
+      paid: { totalCents: 7_700, count: 1 },
+    };
+
+    it("returns 200 with the bucket totals (not routed to GET /:id)", async () => {
+      bucketsUseCase.execute.mockResolvedValue(totals);
+
+      const res = await request(app.getHttpServer())
+        .get("/v1/invoices/buckets")
+        .query({ businessId: BIZ_ID })
+        .expect(200);
+
+      expect(res.body).toEqual({ data: totals });
+      expect(bucketsUseCase.execute).toHaveBeenCalledWith(BIZ_ID);
+      expect(getUseCase.execute).not.toHaveBeenCalled();
+    });
+
+    it("returns 400 when businessId is missing", async () => {
+      await request(app.getHttpServer()).get("/v1/invoices/buckets").expect(400);
+    });
+
+    it("returns 404 when businessId belongs to a different account", async () => {
+      businessAuth.assertCallerOwnsBusiness.mockRejectedValueOnce(
+        new BusinessNotFoundError(FOREIGN_BIZ_ID),
+      );
+
+      await request(app.getHttpServer())
+        .get("/v1/invoices/buckets")
+        .query({ businessId: FOREIGN_BIZ_ID })
+        .expect(404);
+
+      expect(bucketsUseCase.execute).not.toHaveBeenCalled();
     });
   });
 
