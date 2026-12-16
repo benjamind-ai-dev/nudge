@@ -145,7 +145,9 @@ function plural(n: number, one: string, many: string): string {
 /** The first line of a reply, short enough for one row. */
 function snippet(text: string): string {
   const firstLine = text.split("\n").find((line) => line.trim())?.trim() ?? "";
-  const short = firstLine.length > REPLY_SNIPPET_CHARS ? `${firstLine.slice(0, REPLY_SNIPPET_CHARS - 1)}…` : firstLine;
+  // By code point, so an emoji is never cut in half.
+  const chars = Array.from(firstLine);
+  const short = chars.length > REPLY_SNIPPET_CHARS ? `${chars.slice(0, REPLY_SNIPPET_CHARS - 1).join("")}…` : firstLine;
   return `\u201c${short}\u201d`;
 }
 
@@ -341,7 +343,10 @@ export function useHomeViewModel() {
         return "done";
       } catch (error) {
         // A 409 refreshes the list by itself (the mutation's onSettled).
-        return error instanceof ApiError && error.status === 409 ? "changed" : "failed";
+        if (error instanceof ApiError && error.status === 409) return "changed";
+        // 404: already handled elsewhere (or the invoice was paid): it's off the list either way.
+        if (error instanceof ApiError && error.status === 404) return "done";
+        return "failed";
       }
     },
     [businessId, items, markHandled, needsYouQuery],
@@ -452,7 +457,8 @@ export function useHomeViewModel() {
       text: replySheet?.text ?? "",
       stoppedNote: replySheet?.stoppedNote ?? "",
       mailto: replySheet?.mailto ?? null,
-      note: replyNote,
+      // A newer reply took the opened one's place (after a 409, or the minute's refresh): say so.
+      note: replyNote ?? (shownReply && openReply && shownReply.id !== openReply.id ? CHANGED_NOTE : null),
       isSaving: markHandled.isPending,
       onClose: onCloseReply,
       onMarkHandled: onMarkReplyHandled,

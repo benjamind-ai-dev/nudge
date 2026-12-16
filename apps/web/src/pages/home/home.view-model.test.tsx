@@ -487,6 +487,36 @@ describe("useHomeViewModel", () => {
         });
       });
 
+      it("says so when the minute's refresh swaps in a newer reply while the sheet is open", () => {
+        needsYou = ok({ items: [reply], total: 1, isNewAccount: false });
+        const { result, rerender } = renderHook(() => useHomeViewModel());
+        act(() => result.current.needsYou.onOpenReply("msg-reply"));
+        expect(result.current.replySheet.note).toBeNull();
+
+        needsYou = ok({ items: [{ ...reply, id: "msg-newer", replyText: "Actually Monday" }], total: 1, isNewAccount: false });
+        rerender();
+        expect(result.current.replySheet).toMatchObject({
+          text: "Actually Monday",
+          note: "Something new came in. Read it before marking it handled.",
+        });
+      });
+
+      it("closes when the reply was already handled elsewhere (404), instead of 'Try again'", async () => {
+        needsYou = ok({ items: [reply], total: 1, isNewAccount: false });
+        markHandled.mutateAsync.mockRejectedValueOnce(new ApiError("gone", 404));
+        const { result } = renderHook(() => useHomeViewModel());
+        act(() => result.current.needsYou.onOpenReply("msg-reply"));
+        await act(() => result.current.replySheet.onMarkHandled());
+        expect(result.current.replySheet.isOpen).toBe(false);
+      });
+
+      it("cuts a long first line by whole characters, never through an emoji", () => {
+        const long = `${"a".repeat(78)}😀😀 tail`;
+        needsYou = ok({ items: [{ ...reply, replyText: long }], total: 1, isNewAccount: false });
+        const { result } = renderHook(() => useHomeViewModel());
+        expect(result.current.needsYou.rows[0].detail).toBe(`\u201c${"a".repeat(78)}😀…\u201d`);
+      });
+
       it("encodes the address in the email link, and leaves 'Invoice' out without a number", () => {
         needsYou = ok({
           items: [{ ...reply, customerEmail: "ap#billing@acme.test", invoiceNumber: null }],
