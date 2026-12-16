@@ -36,6 +36,14 @@ describe("useOnboardingBillingViewModel", () => {
     expect(result.current.plans.find((p) => p.featured)?.plan).toBe("growth");
   });
 
+  it("never promises SMS (dropped for launch)", () => {
+    const { result } = renderHook(() => useOnboardingBillingViewModel(), {
+      wrapper: wrapper(["/onboarding/billing"]),
+    });
+    const copy = result.current.plans.flatMap((p) => [p.tagline, ...p.features]);
+    expect(copy.filter((line) => /sms/i.test(line))).toEqual([]);
+  });
+
   it("reads ?plan= preselection and ?cancelled= banner from the URL", () => {
     const { result } = renderHook(() => useOnboardingBillingViewModel(), {
       wrapper: wrapper(["/onboarding/billing?plan=agency&cancelled=true"]),

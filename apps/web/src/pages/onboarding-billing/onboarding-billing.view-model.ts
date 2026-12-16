@@ -18,7 +18,7 @@ function checkoutErrorMessage(e: unknown): string {
 }
 
 // Plan copy mirrors the enforced backend limits (PLAN_LIMITS):
-// seats, sequences-per-business, SMS gate. No unenforced claims.
+// seats and sequences-per-business. No unenforced claims (SMS is off for launch).
 const PLANS: PlanCardData[] = [
   {
     plan: "starter",
@@ -42,7 +42,7 @@ const PLANS: PlanCardData[] = [
     features: [
       "5 team members",
       "Unlimited follow-up sequences",
-      "Email + SMS reminders",
+      "Email reminders",
       "QuickBooks + Xero",
       "Priority support",
     ],
@@ -55,7 +55,7 @@ const PLANS: PlanCardData[] = [
     features: [
       "15 team members",
       "Unlimited follow-up sequences",
-      "Email + SMS reminders",
+      "Email reminders",
       "QuickBooks + Xero",
       "Priority + onboarding call",
     ],
