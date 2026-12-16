@@ -209,4 +209,52 @@ describe("PrismaMessageSendRepository (integration)", () => {
       expect(await readyIds()).toEqual([runId]);
     });
   });
+
+  describe("advanceRunToNextStep", () => {
+    // Regression: a run started with "Send by email" unchecked kept
+    // firstStepSkip=true after its first step was skipped. With no message
+    // sent, every later step also looked like the "first send" and was
+    // skipped, so the follow-up finished without one email.
+    it("clears the first-email settings once the run moves past its first step", async () => {
+      await addConnection("quickbooks", "connected");
+      const runId = await addDueRun();
+      await prisma.sequenceRun.update({
+        where: { id: runId },
+        data: {
+          firstStepSkip: true,
+          firstStepSubject: "Custom subject",
+          firstStepBody: "Custom body",
+          firstStepIncludePaymentLink: false,
+        },
+      });
+      const step2 = await prisma.sequenceStep.create({
+        data: { sequenceId, stepOrder: 2, delayDays: 7, channel: "email", bodyTemplate: "Step 2" },
+        select: { id: true },
+      });
+      const nextSendAt = new Date("2030-01-08T14:00:00Z");
+
+      await repo.advanceRunToNextStep(runId, businessId, step2.id, nextSendAt);
+
+      const run = await prisma.sequenceRun.findUniqueOrThrow({ where: { id: runId } });
+      expect(run).toMatchObject({
+        currentStepId: step2.id,
+        nextSendAt,
+        firstStepSkip: null,
+        firstStepSubject: null,
+        firstStepBody: null,
+        firstStepIncludePaymentLink: null,
+      });
+    });
+
+    it("does not touch another business's run", async () => {
+      await addConnection("quickbooks", "connected");
+      const runId = await addDueRun();
+      await prisma.sequenceRun.update({ where: { id: runId }, data: { firstStepSkip: true } });
+
+      await repo.advanceRunToNextStep(runId, randomUUID(), stepId, new Date("2030-01-01T00:00:00Z"));
+
+      const run = await prisma.sequenceRun.findUniqueOrThrow({ where: { id: runId } });
+      expect(run.firstStepSkip).toBe(true);
+    });
+  });
 });

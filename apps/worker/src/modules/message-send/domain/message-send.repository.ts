@@ -115,6 +115,7 @@ export interface MessageSendRepository {
   runHasSentMessages(runId: string, businessId: string): Promise<boolean>;
   createMessage(data: CreateMessageData): Promise<{ created: boolean }>;
   updateMessageStatus(data: UpdateMessageStatusData): Promise<void>;
+  /** Moves the run to `nextStepId` and clears its first-email settings (first step only). */
   advanceRunToNextStep(runId: string, businessId: string, nextStepId: string, nextSendAt: Date): Promise<void>;
   completeRun(runId: string, businessId: string): Promise<void>;
 }

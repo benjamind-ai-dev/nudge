@@ -60,8 +60,8 @@ export class PrismaComingUpRepository implements ComingUpRepository {
           invoice: { businessId, ...sendableInvoiceWhere() },
           // The worker skips the first email of a run started with "Send by
           // email" unchecked (firstStepSkip, no message sent yet), so that email
-          // is left out. The run's next step shows once the worker has advanced
-          // it (on its next tick, as the skipped step is normally due now).
+          // is left out. Once the worker has skipped it, the run is on step 2
+          // with firstStepSkip cleared, and step 2 shows like any other.
           // Spelled out because firstStepSkip is usually NULL, and SQL's
           // NOT (NULL AND ...) would drop those runs too.
           OR: [
@@ -87,8 +87,8 @@ export class PrismaComingUpRepository implements ComingUpRepository {
 function toDomain(run: RunRow, now: Date): ComingUpItem | null {
   // Both are guaranteed by the where clause; skip defensively.
   if (!run.currentStep || !run.nextSendAt) return null;
-  // A held run that just became sendable still carries its old time; the
-  // worker sends it on its next tick, so it is due now, not in the past.
+  // A send that came due in the last few minutes (DUE_GRACE_MS) goes out on
+  // the worker's next tick, so it is shown as now, not in the past.
   const sendAt = run.nextSendAt < now ? now : run.nextSendAt;
   return {
     runId: run.id,

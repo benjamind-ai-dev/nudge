@@ -92,7 +92,6 @@ async function addRun(
     status: string;
     sendInMs: number | null;
     firstStepSkip?: boolean;
-    sentBefore?: boolean;
   },
 ): Promise<string> {
   const invoice = await prisma.invoice.create({
@@ -119,24 +118,10 @@ async function addRun(
       firstStepSkip: opts.firstStepSkip ?? null,
     },
   });
-  if (opts.sentBefore) {
-    await prisma.message.create({
-      data: {
-        sequenceRunId: run.id,
-        invoiceId: invoice.id,
-        customerId: f.customerId,
-        businessId: f.businessId,
-        channel: "email",
-        body: "Earlier email",
-        status: "sent",
-      },
-    });
-  }
   return run.id;
 }
 
 async function cleanUp(prisma: PrismaClient, accountId: string): Promise<void> {
-  await prisma.message.deleteMany({ where: { business: { accountId } } });
   await prisma.sequenceRun.deleteMany({ where: { invoice: { business: { accountId } } } });
   await prisma.invoice.deleteMany({ where: { business: { accountId } } });
   await prisma.sequenceStep.deleteMany({ where: { sequence: { business: { accountId } } } });
@@ -227,7 +212,9 @@ describe("PrismaComingUpRepository (integration)", () => {
   it("leaves out a first email the owner chose to skip, but not later ones", async () => {
     const f = await seed();
     await addRun(prisma, f, { invoiceNumber: "INV-SKIP", stepId: f.stepIds.named, status: "active", sendInMs: HOUR_MS, firstStepSkip: true });
-    const later = await addRun(prisma, f, { invoiceNumber: "INV-LATER", stepId: f.stepIds.unnamed, status: "active", sendInMs: DAY_MS, firstStepSkip: true, sentBefore: true });
+    // After the worker skips step 1 it moves the run to step 2 and clears
+    // firstStepSkip; no message was ever sent. Step 2 is a real email.
+    const later = await addRun(prisma, f, { invoiceNumber: "INV-LATER", stepId: f.stepIds.unnamed, status: "active", sendInMs: DAY_MS });
 
     const result = await repo.list(f.businessId, UNTIL, 20);
 

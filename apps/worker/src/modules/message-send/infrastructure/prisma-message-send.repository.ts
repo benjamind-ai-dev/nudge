@@ -361,6 +361,14 @@ export class PrismaMessageSendRepository implements MessageSendRepository {
       data: {
         currentStepId: nextStepId,
         nextSendAt,
+        // The first-email settings (skip, custom subject/body, pay link) only
+        // apply to the run's first step. Clear them in the same write, or a
+        // skipped first step (no message sent) makes every later step look like
+        // the first and the whole follow-up is skipped.
+        firstStepSkip: null,
+        firstStepSubject: null,
+        firstStepBody: null,
+        firstStepIncludePaymentLink: null,
       },
     });
   }
