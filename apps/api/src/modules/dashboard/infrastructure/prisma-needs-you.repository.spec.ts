@@ -143,6 +143,23 @@ describe("PrismaNeedsYouRepository (integration)", () => {
     return run.id;
   }
 
+  /** Clicks "Mark handled" on a row as Home showed it: sends the row's time. */
+  async function handle(
+    businessId: string,
+    messageId: string,
+  ): Promise<boolean> {
+    const row = (await repo.list(businessId, NOW, 50)).items.find(
+      (i) => i.id === messageId,
+    );
+    const shown =
+      row?.type === "reply"
+        ? row.repliedAt
+        : row?.type === "call"
+          ? row.alertedAt
+          : NOW.toISOString();
+    return repo.markHandled(businessId, messageId, new Date(shown));
+  }
+
   async function addMessage(
     b: Biz,
     opts: {
@@ -599,7 +616,7 @@ describe("PrismaNeedsYouRepository (integration)", () => {
 
     it("marks a reply handled: the invoice's earlier replies go with it", async () => {
       const { b, oldReply, newReply } = await seedHandled();
-      expect(await repo.markHandled(b.businessId, newReply)).toBe(true);
+      expect(await handle(b.businessId, newReply)).toBe(true);
 
       expect(
         (await repo.list(b.businessId, NOW, 10)).items.some(
@@ -614,7 +631,7 @@ describe("PrismaNeedsYouRepository (integration)", () => {
 
     it("shows a newer reply even when the worker's clock runs behind the database's", async () => {
       const { b, newReply } = await seedHandled();
-      await repo.markHandled(b.businessId, newReply);
+      await handle(b.businessId, newReply);
       // The worker stamps the next reply 1 s after the handled one: still in
       // the past by the database's clock, but newer than what was handled.
       const later = new Date(daysAgo(1).getTime() + 1_000);
@@ -661,21 +678,78 @@ describe("PrismaNeedsYouRepository (integration)", () => {
           (i) => i.type === "reply",
         ),
       ).toHaveLength(2);
-      await repo.markHandled(b.businessId, ids[0]);
+      await handle(b.businessId, ids[0]);
       const left = (await repo.list(b.businessId, NOW, 10)).items.filter(
         (i) => i.type === "reply",
       );
       expect(left.map((r) => r.id)).toEqual([ids[1]]);
     });
 
+    it("leaves open a reply that arrived after Home showed the row", async () => {
+      const { b, newReply } = await seedHandled();
+      const shown = (await repo.list(b.businessId, NOW, 10)).items.find(
+        (i) => i.id === newReply,
+      );
+      if (shown?.type !== "reply") throw new Error("reply row expected");
+      // The customer writes again on the same email before the owner clicks.
+      await prisma.message.update({
+        where: { id: newReply },
+        data: { repliedAt: daysAgo(0.5), replyBody: "Actually Monday" },
+      });
+
+      expect(
+        await repo.markHandled(
+          b.businessId,
+          newReply,
+          new Date(shown.repliedAt),
+        ),
+      ).toBe(true);
+
+      const replies = (await repo.list(b.businessId, NOW, 10)).items.filter(
+        (i) => i.type === "reply",
+      );
+      expect(
+        replies.map((r) => (r.type === "reply" ? r.replyText : "")),
+      ).toEqual(["Actually Monday"]);
+    });
+
+    it("leaves open an alert that fired after Home showed the call row", async () => {
+      const { b, alert } = await seedHandled();
+      const shown = (await repo.list(b.businessId, NOW, 10)).items.find(
+        (i) => i.id === alert,
+      );
+      if (shown?.type !== "call") throw new Error("call row expected");
+      const msg = await prisma.message.findUniqueOrThrow({
+        where: { id: alert },
+      });
+      const newer = await addMessage(b, {
+        runId: await addRun(b, msg.invoiceId),
+        invoiceId: msg.invoiceId,
+        customerId: msg.customerId,
+        stepId: b.alertStepId,
+        to: "owner@test",
+        isOwnerAlert: true,
+        sentAt: daysAgo(0.5),
+      });
+
+      expect(
+        await repo.markHandled(b.businessId, alert, new Date(shown.alertedAt)),
+      ).toBe(true);
+
+      const calls = (await repo.list(b.businessId, NOW, 10)).items.filter(
+        (i) => i.type === "call",
+      );
+      expect(calls.map((c) => c.id)).toEqual([newer]);
+    });
+
     it("marks a call handled, and keeps the first time when marked twice", async () => {
       const { b, alert } = await seedHandled();
-      expect(await repo.markHandled(b.businessId, alert)).toBe(true);
+      expect(await handle(b.businessId, alert)).toBe(true);
       const first = (
         await prisma.message.findUniqueOrThrow({ where: { id: alert } })
       ).handledAt;
       expect(first).not.toBeNull();
-      expect(await repo.markHandled(b.businessId, alert)).toBe(true);
+      expect(await handle(b.businessId, alert)).toBe(true);
 
       expect(
         (await prisma.message.findUniqueOrThrow({ where: { id: alert } }))
@@ -690,7 +764,7 @@ describe("PrismaNeedsYouRepository (integration)", () => {
 
     it("brings a reply back when the customer replies again after it was handled", async () => {
       const { b, newReply } = await seedHandled();
-      await repo.markHandled(b.businessId, newReply);
+      await handle(b.businessId, newReply);
       // The worker records a new reply on the same message (same thread).
       const later = new Date(NOW.getTime() + DAY_MS);
       await prisma.message.update({
@@ -724,7 +798,7 @@ describe("PrismaNeedsYouRepository (integration)", () => {
         sentAt: daysAgo(9),
       });
 
-      expect(await repo.markHandled(b.businessId, alert)).toBe(true);
+      expect(await handle(b.businessId, alert)).toBe(true);
       expect(
         (await prisma.message.findUniqueOrThrow({ where: { id: other } }))
           .handledAt,
@@ -742,7 +816,7 @@ describe("PrismaNeedsYouRepository (integration)", () => {
         where: { id: alert },
         data: { status: "queued" },
       });
-      expect(await repo.markHandled(b.businessId, alert)).toBe(false);
+      expect(await handle(b.businessId, alert)).toBe(false);
 
       const paid = await seedHandled();
       const inv = (
@@ -752,7 +826,7 @@ describe("PrismaNeedsYouRepository (integration)", () => {
         where: { id: inv },
         data: { status: "paid", balanceDueCents: 0 },
       });
-      expect(await repo.markHandled(paid.b.businessId, paid.alert)).toBe(false);
+      expect(await handle(paid.b.businessId, paid.alert)).toBe(false);
     });
 
     it("never shows the owner's own reply to an alert email as a customer reply", async () => {
@@ -802,7 +876,7 @@ describe("PrismaNeedsYouRepository (integration)", () => {
       expect(before.total).toBe(1);
 
       const shown = before.items[0].id;
-      expect(await repo.markHandled(b.businessId, shown)).toBe(true);
+      expect(await handle(b.businessId, shown)).toBe(true);
       const handled = await prisma.message.findMany({
         where: { id: { in: ids } },
         select: { handledAt: true },
@@ -849,7 +923,7 @@ describe("PrismaNeedsYouRepository (integration)", () => {
 
       const shown = (await repo.list(b.businessId, NOW, 10)).items;
       expect(shown.map((i) => i.type)).toEqual(["reply"]);
-      await repo.markHandled(b.businessId, shown[0].id);
+      await handle(b.businessId, shown[0].id);
 
       expect((await repo.list(b.businessId, NOW, 10)).items).toEqual([]);
       expect(
@@ -864,8 +938,8 @@ describe("PrismaNeedsYouRepository (integration)", () => {
         where: { id: { in: [newReply, alert] } },
         select: { id: true, updatedAt: true },
       });
-      await repo.markHandled(b.businessId, newReply);
-      await repo.markHandled(b.businessId, alert);
+      await handle(b.businessId, newReply);
+      await handle(b.businessId, alert);
       const after = await prisma.message.findMany({
         where: { id: { in: [newReply, alert] } },
         select: { id: true, updatedAt: true },
@@ -876,13 +950,9 @@ describe("PrismaNeedsYouRepository (integration)", () => {
     it("refuses another business's message, a plain message and an unknown id", async () => {
       const mine = await seedHandled();
       const theirs = await seedHandled();
-      expect(await repo.markHandled(mine.b.businessId, theirs.newReply)).toBe(
-        false,
-      );
-      expect(await repo.markHandled(mine.b.businessId, mine.plain)).toBe(false);
-      expect(await repo.markHandled(mine.b.businessId, randomUUID())).toBe(
-        false,
-      );
+      expect(await handle(mine.b.businessId, theirs.newReply)).toBe(false);
+      expect(await handle(mine.b.businessId, mine.plain)).toBe(false);
+      expect(await handle(mine.b.businessId, randomUUID())).toBe(false);
       expect(
         (
           await prisma.message.findUniqueOrThrow({

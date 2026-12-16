@@ -108,7 +108,11 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
     };
   }
 
-  async markHandled(businessId: string, messageId: string): Promise<boolean> {
+  async markHandled(
+    businessId: string,
+    messageId: string,
+    seenAt: Date,
+  ): Promise<boolean> {
     // Only what Home lists can be handled: a reply, or an alert on a call row.
     const message = await this.prisma.message.findFirst({
       where: {
@@ -145,6 +149,8 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
           AND m.is_owner_alert = true
           AND m.status <> 'queued'
           AND m.handled_at IS NULL
+          -- Only alerts the owner could have seen: a newer one stays open.
+          AND date_trunc('milliseconds', COALESCE(m.sent_at, m.created_at)) <= ${seenAt}
           AND i.status = ANY(${UNPAID}::text[])
           AND i.balance_due_cents > 0
       `;
@@ -163,7 +169,8 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
       WHERE business_id = ${businessId}::uuid
         AND is_owner_alert = false
         AND replied_at IS NOT NULL
-        AND replied_at <= ${repliedAt}
+        -- Up to the reply Home showed: one that came in after stays open.
+        AND date_trunc('milliseconds', replied_at) <= LEAST(${repliedAt}::timestamptz, ${seenAt}::timestamptz)
         -- Not handled since its latest reply (a newer reply reopens it).
         AND (handled_at IS NULL OR handled_at < replied_at)
         AND invoice_id IN (

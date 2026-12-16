@@ -1,5 +1,8 @@
 import { Inject, Injectable } from "@nestjs/common";
-import { NEEDS_YOU_REPOSITORY, type NeedsYouRepository } from "../domain/needs-you.repository";
+import {
+  NEEDS_YOU_REPOSITORY,
+  type NeedsYouRepository,
+} from "../domain/needs-you.repository";
 import { NeedsYouMessageNotFoundError } from "../domain/needs-you.errors";
 
 /** "Mark handled" on a REPLY or CALL row: it leaves Home's "Needs you". */
@@ -10,8 +13,12 @@ export class MarkNeedsYouHandledUseCase {
     private readonly repo: NeedsYouRepository,
   ) {}
 
-  async execute(businessId: string, messageId: string): Promise<void> {
-    const found = await this.repo.markHandled(businessId, messageId);
+  async execute(
+    businessId: string,
+    messageId: string,
+    seenAt: Date,
+  ): Promise<void> {
+    const found = await this.repo.markHandled(businessId, messageId, seenAt);
     if (!found) throw new NeedsYouMessageNotFoundError(messageId);
   }
 }

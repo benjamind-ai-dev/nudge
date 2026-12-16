@@ -1,4 +1,4 @@
-import { Controller, Get, HttpCode, Param, Post, Query } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Param, Post, Query } from "@nestjs/common";
 import { AccountId } from "../../common/decorators/account-id.decorator";
 import { ZodValidationPipe } from "../../common/pipes/zod-validation.pipe";
 import { BusinessAuthorizationService } from "../../common/auth-context/business-authorization.service";
@@ -14,6 +14,8 @@ import {
   dashboardSummaryQuerySchema,
   type DashboardSummaryQuery,
   needsAttentionQuerySchema,
+  needsYouHandledBodySchema,
+  type NeedsYouHandledBody,
   needsYouHandledParamsSchema,
   type NeedsYouHandledParams,
   needsYouHandledQuerySchema,
@@ -91,9 +93,11 @@ export class DashboardController {
     params: NeedsYouHandledParams,
     @Query(new ZodValidationPipe(needsYouHandledQuerySchema))
     query: NeedsYouHandledQuery,
+    @Body(new ZodValidationPipe(needsYouHandledBodySchema))
+    body: NeedsYouHandledBody,
   ) {
     await this.businessAuth.assertCallerOwnsBusiness(clerkUserId, query.businessId);
-    await this.markNeedsYouHandled.execute(query.businessId, params.messageId);
+    await this.markNeedsYouHandled.execute(query.businessId, params.messageId, new Date(body.seenAt));
     return { data: { handled: true } };
   }
 

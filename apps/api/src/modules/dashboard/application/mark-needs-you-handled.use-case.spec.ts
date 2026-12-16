@@ -10,14 +10,23 @@ describe("MarkNeedsYouHandledUseCase", () => {
   it("marks the business's reply or call handled", async () => {
     const repo = repoWith(true);
 
-    await new MarkNeedsYouHandledUseCase(repo).execute("biz-1", "msg-1");
+    const seenAt = new Date("2026-12-16T10:00:00Z");
+    await new MarkNeedsYouHandledUseCase(repo).execute(
+      "biz-1",
+      "msg-1",
+      seenAt,
+    );
 
-    expect(repo.markHandled).toHaveBeenCalledWith("biz-1", "msg-1");
+    expect(repo.markHandled).toHaveBeenCalledWith("biz-1", "msg-1", seenAt);
   });
 
   it("fails with not found when the business has no such reply or call", async () => {
-    await expect(new MarkNeedsYouHandledUseCase(repoWith(false)).execute("biz-1", "msg-x")).rejects.toBeInstanceOf(
-      NeedsYouMessageNotFoundError,
-    );
+    await expect(
+      new MarkNeedsYouHandledUseCase(repoWith(false)).execute(
+        "biz-1",
+        "msg-x",
+        new Date(),
+      ),
+    ).rejects.toBeInstanceOf(NeedsYouMessageNotFoundError);
   });
 });

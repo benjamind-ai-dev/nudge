@@ -311,19 +311,30 @@ describe("DashboardController", () => {
 
   describe("POST /v1/dashboard/needs-you/:messageId/handled", () => {
     const MSG_ID = "22222222-2222-2222-2222-222222222222";
+    const SEEN = { seenAt: "2026-12-15T09:30:00.123Z" };
 
     it("returns 200 and marks the reply or call handled", async () => {
       const res = await request(app.getHttpServer())
         .post(`/v1/dashboard/needs-you/${MSG_ID}/handled`)
-        .query({ businessId: BIZ_ID });
+        .query({ businessId: BIZ_ID })
+        .send(SEEN);
       expect(res.status).toBe(200);
       expect(res.body).toEqual({ data: { handled: true } });
       expect(businessAuth.assertCallerOwnsBusiness).toHaveBeenCalledWith(USER_ID, BIZ_ID);
-      expect(markHandledUseCase.execute).toHaveBeenCalledWith(BIZ_ID, MSG_ID);
+      expect(markHandledUseCase.execute).toHaveBeenCalledWith(BIZ_ID, MSG_ID, new Date(SEEN.seenAt));
+    });
+
+    it("returns 400 without the time of the row the owner saw", async () => {
+      const res = await request(app.getHttpServer())
+        .post(`/v1/dashboard/needs-you/${MSG_ID}/handled`)
+        .query({ businessId: BIZ_ID })
+        .send({});
+      expect(res.status).toBe(400);
+      expect(markHandledUseCase.execute).not.toHaveBeenCalled();
     });
 
     it("returns 400 when the message id is not a UUID", async () => {
-      const res = await request(app.getHttpServer()).post("/v1/dashboard/needs-you/nope/handled").query({ businessId: BIZ_ID });
+      const res = await request(app.getHttpServer()).post("/v1/dashboard/needs-you/nope/handled").query({ businessId: BIZ_ID }).send(SEEN);
       expect(res.status).toBe(400);
       expect(markHandledUseCase.execute).not.toHaveBeenCalled();
     });
@@ -332,7 +343,8 @@ describe("DashboardController", () => {
       businessAuth.assertCallerOwnsBusiness.mockRejectedValueOnce(new BusinessNotFoundError(BIZ_ID));
       const res = await request(app.getHttpServer())
         .post(`/v1/dashboard/needs-you/${MSG_ID}/handled`)
-        .query({ businessId: BIZ_ID });
+        .query({ businessId: BIZ_ID })
+        .send(SEEN);
       expect(res.status).toBe(404);
       expect(markHandledUseCase.execute).not.toHaveBeenCalled();
     });
@@ -341,7 +353,8 @@ describe("DashboardController", () => {
       markHandledUseCase.execute.mockRejectedValueOnce(new NeedsYouMessageNotFoundError(MSG_ID));
       const res = await request(app.getHttpServer())
         .post(`/v1/dashboard/needs-you/${MSG_ID}/handled`)
-        .query({ businessId: BIZ_ID });
+        .query({ businessId: BIZ_ID })
+        .send(SEEN);
       expect(res.status).toBe(404);
     });
   });

@@ -38,3 +38,9 @@ export const needsYouHandledQuerySchema = z.object({
   businessId: z.string().uuid(),
 });
 export type NeedsYouHandledQuery = z.infer<typeof needsYouHandledQuerySchema>;
+
+/** The row's time as Home showed it (`repliedAt` / `alertedAt`): nothing newer is handled. */
+export const needsYouHandledBodySchema = z.object({
+  seenAt: z.string().datetime(),
+});
+export type NeedsYouHandledBody = z.infer<typeof needsYouHandledBodySchema>;
