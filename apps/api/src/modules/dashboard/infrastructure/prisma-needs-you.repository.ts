@@ -11,7 +11,10 @@ import {
   invoiceBucketWhere,
   startOfUtcDay,
 } from "../../../common/invoices/invoice-buckets";
-import type { NeedsYouRepository } from "../domain/needs-you.repository";
+import type {
+  MarkHandledResult,
+  NeedsYouRepository,
+} from "../domain/needs-you.repository";
 import type { NeedsYou, NeedsYouItem } from "../domain/needs-you-item.entity";
 
 interface ReplyRow {
@@ -112,7 +115,7 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
     businessId: string,
     messageId: string,
     seenAt: Date,
-  ): Promise<boolean> {
+  ): Promise<MarkHandledResult> {
     // Only what Home lists can be handled: a reply, or an alert on a call row.
     const message = await this.prisma.message.findFirst({
       where: {
@@ -132,7 +135,7 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
         isOwnerAlert: true,
       },
     });
-    if (!message) return false;
+    if (!message) return "not_found";
 
     // Raw SQL so messages.updated_at stays put: the bounced-address rule reads it.
     // Home shows one row per invoice (its latest reply or alert), so handling it
@@ -149,14 +152,22 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
           AND m.is_owner_alert = true
           AND m.status <> 'queued'
           AND m.handled_at IS NULL
-          -- Only alerts the owner could have seen: a newer one stays open.
-          AND date_trunc('milliseconds', COALESCE(m.sent_at, m.created_at)) <= ${seenAt}
+          -- Only alerts the owner could have seen: up to the clicked alert and
+          -- the time Home showed, so a newer one stays open.
+          AND date_trunc('milliseconds', COALESCE(m.sent_at, m.created_at)) <= LEAST(
+            ${seenAt}::timestamptz,
+            (
+              SELECT date_trunc('milliseconds', COALESCE(clicked.sent_at, clicked.created_at))
+              FROM messages clicked
+              WHERE clicked.id = ${messageId}::uuid AND clicked.business_id = ${businessId}::uuid
+            )
+          )
           AND i.status = ANY(${UNPAID}::text[])
           AND i.balance_due_cents > 0
       `;
-      return true;
+      return this.resultFor(businessId, messageId);
     }
-    if (!message.repliedAt) return false;
+    if (!message.repliedAt) return "not_found";
     const repliedAt = message.repliedAt;
     // Every invoice this email was recorded on (an untagged reply lands on
     // several): clear it there, and any older reply on those invoices, so no
@@ -188,7 +199,28 @@ export class PrismaNeedsYouRepository implements NeedsYouRepository {
             )
         )
     `;
-    return true;
+    return this.resultFor(businessId, messageId);
+  }
+
+  /**
+   * "changed" when the clicked row is still open after the update: something
+   * newer came in after Home showed it (or the page sent a stale time). Already
+   * handled (a second click) is "handled".
+   */
+  private async resultFor(
+    businessId: string,
+    messageId: string,
+  ): Promise<MarkHandledResult> {
+    const after = await this.prisma.message.findFirst({
+      where: { id: messageId, businessId },
+      select: { handledAt: true, repliedAt: true, isOwnerAlert: true },
+    });
+    if (!after) return "not_found";
+    const stillOpen = after.isOwnerAlert
+      ? after.handledAt === null
+      : after.handledAt === null ||
+        (after.repliedAt !== null && after.handledAt < after.repliedAt);
+    return stillOpen ? "changed" : "handled";
   }
 
   /** The business's current accounting provider, when its connection is not connected. */

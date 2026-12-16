@@ -9,7 +9,7 @@ import { GetRecentWinsUseCase } from "./application/get-recent-wins.use-case";
 import { GetComingUpUseCase } from "./application/get-coming-up.use-case";
 import { GetNeedsYouUseCase } from "./application/get-needs-you.use-case";
 import { MarkNeedsYouHandledUseCase } from "./application/mark-needs-you-handled.use-case";
-import { NeedsYouMessageNotFoundError } from "./domain/needs-you.errors";
+import { NeedsYouMessageNotFoundError, NeedsYouRowChangedError } from "./domain/needs-you.errors";
 import { BusinessAuthorizationService } from "../../common/auth-context/business-authorization.service";
 import { CallerNotProvisionedError } from "../../common/auth-context/business-authorization.errors";
 import { BusinessNotFoundError } from "../business/domain/business.errors";
@@ -347,6 +347,24 @@ describe("DashboardController", () => {
         .send(SEEN);
       expect(res.status).toBe(404);
       expect(markHandledUseCase.execute).not.toHaveBeenCalled();
+    });
+
+    it("accepts the time with a time-zone offset", async () => {
+      const res = await request(app.getHttpServer())
+        .post(`/v1/dashboard/needs-you/${MSG_ID}/handled`)
+        .query({ businessId: BIZ_ID })
+        .send({ seenAt: "2026-12-15T11:30:00.123+02:00" });
+      expect(res.status).toBe(200);
+      expect(markHandledUseCase.execute).toHaveBeenCalledWith(BIZ_ID, MSG_ID, new Date(SEEN.seenAt));
+    });
+
+    it("returns 409 when something newer came in after Home showed the row", async () => {
+      markHandledUseCase.execute.mockRejectedValueOnce(new NeedsYouRowChangedError(MSG_ID));
+      const res = await request(app.getHttpServer())
+        .post(`/v1/dashboard/needs-you/${MSG_ID}/handled`)
+        .query({ businessId: BIZ_ID })
+        .send(SEEN);
+      expect(res.status).toBe(409);
     });
 
     it("returns 404 when the business has no such reply or call", async () => {

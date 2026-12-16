@@ -41,6 +41,6 @@ export type NeedsYouHandledQuery = z.infer<typeof needsYouHandledQuerySchema>;
 
 /** The row's time as Home showed it (`repliedAt` / `alertedAt`): nothing newer is handled. */
 export const needsYouHandledBodySchema = z.object({
-  seenAt: z.string().datetime(),
+  seenAt: z.string().datetime({ offset: true }),
 });
 export type NeedsYouHandledBody = z.infer<typeof needsYouHandledBodySchema>;

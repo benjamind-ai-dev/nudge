@@ -3,7 +3,10 @@ import {
   NEEDS_YOU_REPOSITORY,
   type NeedsYouRepository,
 } from "../domain/needs-you.repository";
-import { NeedsYouMessageNotFoundError } from "../domain/needs-you.errors";
+import {
+  NeedsYouMessageNotFoundError,
+  NeedsYouRowChangedError,
+} from "../domain/needs-you.errors";
 
 /** "Mark handled" on a REPLY or CALL row: it leaves Home's "Needs you". */
 @Injectable()
@@ -18,7 +21,9 @@ export class MarkNeedsYouHandledUseCase {
     messageId: string,
     seenAt: Date,
   ): Promise<void> {
-    const found = await this.repo.markHandled(businessId, messageId, seenAt);
-    if (!found) throw new NeedsYouMessageNotFoundError(messageId);
+    const result = await this.repo.markHandled(businessId, messageId, seenAt);
+    if (result === "not_found")
+      throw new NeedsYouMessageNotFoundError(messageId);
+    if (result === "changed") throw new NeedsYouRowChangedError(messageId);
   }
 }

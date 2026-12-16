@@ -9,3 +9,15 @@ export class NeedsYouMessageNotFoundError extends DomainError {
     this.name = "NeedsYouMessageNotFoundError";
   }
 }
+
+/** Something newer came in after Home showed the row: refresh, it stays open. */
+export class NeedsYouRowChangedError extends DomainError {
+  readonly httpStatus = 409;
+
+  constructor(public readonly messageId: string) {
+    super(
+      `Something new came in on ${messageId} after it was shown; refresh to see it`,
+    );
+    this.name = "NeedsYouRowChangedError";
+  }
+}
