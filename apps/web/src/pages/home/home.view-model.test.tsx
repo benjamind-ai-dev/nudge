@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { describeSendTime, useHomeViewModel } from "./home.view-model";
+import { describePastTime, describeSendTime, useHomeViewModel } from "./home.view-model";
 import type {
   ComingUp,
   ComingUpItem,
@@ -100,6 +100,15 @@ beforeEach(() => {
   comingUp = ok({ timezone: TZ, items: [] });
   summary = ok(makeSummary(625_000));
   wins = ok([]);
+});
+
+describe("describePastTime", () => {
+  it("says today, yesterday, a date this year, and adds the year for an older one", () => {
+    expect(describePastTime(new Date("2026-12-16T13:42:00Z"), NOW, TZ)).toBe("Today 8:42");
+    expect(describePastTime(new Date("2026-12-15T21:05:00Z"), NOW, TZ)).toBe("Yesterday 16:05");
+    expect(describePastTime(new Date("2026-12-14T15:00:00Z"), NOW, TZ)).toBe("Mon 14 Dec");
+    expect(describePastTime(new Date("2025-12-14T15:00:00Z"), NOW, TZ)).toBe("Sun 14 Dec 2025");
+  });
 });
 
 describe("useHomeViewModel", () => {
@@ -374,6 +383,13 @@ describe("useHomeViewModel", () => {
       buckets = ok(makeBuckets({ followingUp: { totalCents: 0, count: 0 } }));
       const quiet = renderHook(() => useHomeViewModel());
       expect(quiet.result.current.needsYou.caughtUpText).toBe("Nothing needs you right now.");
+    });
+
+    it("keeps the rows when a background refresh fails (error only when nothing loaded)", () => {
+      needsYou = { ...ok({ items: [reply], total: 1, isNewAccount: false }), isError: true };
+      const { result } = renderHook(() => useHomeViewModel());
+      expect(result.current.needsYou.isError).toBe(false);
+      expect(result.current.needsYou.rows).toHaveLength(1);
     });
 
     it("is not 'caught up' while loading or after an error", () => {

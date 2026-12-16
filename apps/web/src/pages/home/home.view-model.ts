@@ -129,13 +129,23 @@ export function describeSendTime(sendAt: Date, now: Date, timeZone: string): str
   return `${send.weekday} ${send.time}`;
 }
 
-/** "Today 8:42", "Yesterday 16:05" or "Mon 14 Dec", in the business's time zone. */
+/** "Today 8:42", "Yesterday 16:05", "Mon 14 Dec" or "Sun 14 Dec 2025", in the business's time zone. */
 export function describePastTime(at: Date, now: Date, timeZone: string): string {
   const then = zonedParts(at, timeZone);
   const today = zonedParts(now, timeZone);
   if (then.dayKey === today.dayKey) return `Today ${then.time}`;
   if (nextDayKey(then.dayKey) === today.dayKey) return `Yesterday ${then.time}`;
-  return new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short", day: "numeric", month: "short" }).format(at);
+  // Replies stay until handled: an old one must not read as this week's.
+  const otherYear = then.dayKey.slice(0, 4) !== today.dayKey.slice(0, 4);
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    ...(otherYear ? { year: "numeric" } : {}),
+  })
+    .format(at)
+    .replace(",", "");
 }
 
 function plural(n: number, one: string, many: string): string {
@@ -421,6 +431,8 @@ export function useHomeViewModel() {
   });
 
   const needsYouLoading = waitingForBusiness || needsYouQuery.isLoading;
+  // Home polls: one failed refresh keeps the rows it has; the error shows only with nothing loaded.
+  const needsYouError = needsYouQuery.isError && !needsYouQuery.data;
   const total = needsYouQuery.data?.total ?? 0;
   const followingUpCount = bucketsQuery.data?.followingUp.count ?? 0;
   const openInvoices = bucketsQuery.data
@@ -435,13 +447,13 @@ export function useHomeViewModel() {
       rows: needsYouRows,
       count: total,
       moreCount: Math.max(0, total - needsYouRows.length),
-      isCaughtUp: !needsYouLoading && !needsYouQuery.isError && !isNewAccount && total === 0,
+      isCaughtUp: !needsYouLoading && !needsYouError && !isNewAccount && total === 0,
       caughtUpText:
         followingUpCount > 0
           ? `Nudge is following up on ${plural(followingUpCount, "invoice", "invoices")}. Nothing needs you right now.`
           : "Nothing needs you right now.",
       isLoading: needsYouLoading,
-      isError: needsYouQuery.isError,
+      isError: needsYouError,
       onRetry: () => void needsYouQuery.refetch(),
       isSaving: markHandled.isPending,
       actionError: rowError,
