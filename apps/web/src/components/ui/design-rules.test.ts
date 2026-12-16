@@ -59,6 +59,7 @@ const ONBOARDING_FILES = [
 // RD-03: the new Home page and its sections.
 const HOME_FILES = [
   "pages/home/home.page.tsx",
+  "components/common/section.tsx",
   ...listFiles(path.join(SRC, "components/home")).map((file) => path.relative(SRC, file)),
 ].map((file) => path.join(SRC, file));
 

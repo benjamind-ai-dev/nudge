@@ -13,6 +13,7 @@ export function HomePage() {
         <div className="min-w-0">
           <ComingUpList
             rows={vm.comingUp.rows}
+            hasMore={vm.comingUp.hasMore}
             isLoading={vm.comingUp.isLoading}
             isError={vm.comingUp.isError}
             onRetry={vm.comingUp.onRetry}

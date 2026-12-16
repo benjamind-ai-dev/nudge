@@ -11,12 +11,14 @@ export interface ComingUpRowView {
 
 interface ComingUpListProps {
   rows: ComingUpRowView[];
+  /** More sends are scheduled than the rows shown. */
+  hasMore: boolean;
   isLoading: boolean;
   isError: boolean;
   onRetry: () => void;
 }
 
-export function ComingUpList({ rows, isLoading, isError, onRetry }: ComingUpListProps) {
+export function ComingUpList({ rows, hasMore, isLoading, isError, onRetry }: ComingUpListProps) {
   return (
     <section>
       <SectionLabel className="mb-2.5">Coming up this week</SectionLabel>
@@ -47,6 +49,9 @@ export function ComingUpList({ rows, isLoading, isError, onRetry }: ComingUpList
                 <span className="font-mono text-faint whitespace-nowrap">{row.whenLabel}</span>
               </li>
             ))}
+            {hasMore && (
+              <li className="border-t px-5 py-[11px] text-[13px] text-muted-foreground">More emails are scheduled this week.</li>
+            )}
           </ul>
         )}
       </Card>

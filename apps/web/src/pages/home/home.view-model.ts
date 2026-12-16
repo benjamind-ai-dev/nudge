@@ -2,13 +2,15 @@ import { useMemo } from "react";
 import { useUser } from "@clerk/clerk-react";
 import { useActiveBusinessId } from "../../lib/hooks/use-active-business-id";
 import { useNow } from "../../lib/hooks/use-now";
-import { formatDollars } from "../../lib/format";
+import { formatCents } from "../../lib/format";
 import { useInvoiceBuckets } from "../../queries/use-invoices";
 import { useComingUp, useDashboardSummary, useRecentWins } from "../../queries/use-dashboard";
 import type { ComingUpItem, RecentWinItem } from "../../api/dashboard.api";
 import type { InvoiceBucketTotals } from "../../api/invoices.api";
 
-const COMING_UP_LIMIT = 10;
+const COMING_UP_ROWS = 10;
+/** Ask for one extra so the page can say when more are scheduled. */
+const COMING_UP_LIMIT = COMING_UP_ROWS + 1;
 /** Enough recent payments to fill the 3 rows even when older ones are filtered out. */
 const WINS_LIMIT = 10;
 const PAID_ROWS = 3;
@@ -82,6 +84,8 @@ export function describeSendTime(sendAt: Date, now: Date, timeZone: string): str
   const send = zonedParts(sendAt, timeZone);
   if (send.dayKey === zonedParts(now, timeZone).dayKey) return `Today ${send.time}`;
   if (send.dayKey === zonedParts(dayAfter(now), timeZone).dayKey) return `Tomorrow ${send.time}`;
+  // The window is 7 days, so today's weekday can only mean next week.
+  if (send.weekday === zonedParts(now, timeZone).weekday) return `Next ${send.weekday} ${send.time}`;
   return `${send.weekday} ${send.time}`;
 }
 
@@ -94,7 +98,8 @@ function greetingFor(hour: number): string {
 function toOwedParts(buckets: InvoiceBucketTotals | undefined): OwedPart[] {
   return OWED_PARTS.map((part) => {
     const cents = buckets?.[part.key].totalCents ?? 0;
-    return { ...part, cents, amountLabel: formatDollars(cents) };
+    // Cents, not whole dollars, so the parts always add up to the total shown.
+    return { ...part, cents, amountLabel: formatCents(cents), isProblem: part.isProblem && cents > 0 };
   });
 }
 
@@ -114,7 +119,7 @@ function toPaidRows(wins: RecentWinItem[], now: Date, timeZone: string): PaidRow
   return wins
     .filter((w) => zonedParts(new Date(w.paidAt), timeZone).monthKey === thisMonth)
     .slice(0, PAID_ROWS)
-    .map((w) => ({ id: w.id, customerName: w.customerName, amountLabel: formatDollars(w.amountCents) }));
+    .map((w) => ({ id: w.id, customerName: w.customerName, amountLabel: formatCents(w.amountCents) }));
 }
 
 export function useHomeViewModel() {
@@ -137,14 +142,16 @@ export function useHomeViewModel() {
   const owed = useMemo(() => {
     const parts = toOwedParts(bucketsQuery.data);
     const totalCents = parts.reduce((sum, p) => sum + p.cents, 0);
-    return { parts, totalLabel: formatDollars(totalCents), isEmpty: totalCents === 0 };
+    return { parts, totalLabel: formatCents(totalCents), isEmpty: totalCents === 0 };
   }, [bucketsQuery.data]);
 
   const comingUpRows = useMemo(() => {
     const data = comingUpQuery.data;
     if (!data) return [];
     // The API returns the business's zone with the list; prefer it.
-    return data.items.map((item) => toComingUpRow(item, now, data.timezone || timeZone));
+    return data.items
+      .slice(0, COMING_UP_ROWS)
+      .map((item) => toComingUpRow(item, now, data.timezone || timeZone));
   }, [comingUpQuery.data, now, timeZone]);
 
   const paidRows = useMemo(
@@ -161,9 +168,13 @@ export function useHomeViewModel() {
   return {
     greeting,
     owed: { ...owed, ...section(bucketsQuery) },
-    comingUp: { rows: comingUpRows, ...section(comingUpQuery) },
+    comingUp: {
+      rows: comingUpRows,
+      hasMore: (comingUpQuery.data?.items.length ?? 0) > COMING_UP_ROWS,
+      ...section(comingUpQuery),
+    },
     paid: {
-      totalLabel: formatDollars(summaryQuery.data?.recoveredThisMonth.totalCents ?? 0),
+      totalLabel: formatCents(summaryQuery.data?.recoveredThisMonth.totalCents ?? 0),
       rows: paidRows,
       isLoading: summaryQuery.isLoading || winsQuery.isLoading,
       isError: summaryQuery.isError || winsQuery.isError,

@@ -92,11 +92,11 @@ describe("useHomeViewModel", () => {
       const { result } = renderHook(() => useHomeViewModel());
       const { owed } = result.current;
 
-      expect(owed.totalLabel).toBe("$42,180");
+      expect(owed.totalLabel).toBe("$42,180.00");
       expect(owed.parts).toEqual([
-        { key: "followingUp", label: "Nudge is following up", cents: 1_840_000, amountLabel: "$18,400", isProblem: false },
-        { key: "notFollowedUp", label: "Overdue, not followed up", cents: 932_000, amountLabel: "$9,320", isProblem: true },
-        { key: "notDue", label: "Not due yet", cents: 1_446_000, amountLabel: "$14,460", isProblem: false },
+        { key: "followingUp", label: "Nudge is following up", cents: 1_840_000, amountLabel: "$18,400.00", isProblem: false },
+        { key: "notFollowedUp", label: "Overdue, not followed up", cents: 932_000, amountLabel: "$9,320.00", isProblem: true },
+        { key: "notDue", label: "Not due yet", cents: 1_446_000, amountLabel: "$14,460.00", isProblem: false },
       ]);
       expect(owed.parts.reduce((sum, p) => sum + p.cents, 0)).toBe(4_218_000);
       expect(owed.isEmpty).toBe(false);
@@ -107,7 +107,26 @@ describe("useHomeViewModel", () => {
       buckets = ok(makeBuckets({ notDue: zero, followingUp: zero, notFollowedUp: { ...zero, oldestDaysOverdue: null } }));
       const { result } = renderHook(() => useHomeViewModel());
       expect(result.current.owed.isEmpty).toBe(true);
-      expect(result.current.owed.totalLabel).toBe("$0");
+      expect(result.current.owed.totalLabel).toBe("$0.00");
+    });
+
+    it("shows cents, so the parts always add up to the total and a small balance isn't '$0'", () => {
+      const zero = { totalCents: 0, count: 0 };
+      buckets = ok(makeBuckets({
+        followingUp: { totalCents: 50, count: 1 },
+        notFollowedUp: { ...zero, oldestDaysOverdue: null },
+        notDue: { totalCents: 50, count: 1 },
+      }));
+      const { result } = renderHook(() => useHomeViewModel());
+      expect(result.current.owed.totalLabel).toBe("$1.00");
+      expect(result.current.owed.parts.map((p) => p.amountLabel)).toEqual(["$0.50", "$0.00", "$0.50"]);
+      expect(result.current.owed.isEmpty).toBe(false);
+    });
+
+    it("only flags 'not followed up' as a problem when there is money in it", () => {
+      buckets = ok(makeBuckets({ notFollowedUp: { totalCents: 0, count: 0, oldestDaysOverdue: null } }));
+      const { result } = renderHook(() => useHomeViewModel());
+      expect(result.current.owed.parts.some((p) => p.isProblem)).toBe(false);
     });
 
     it("passes loading, error and retry through", () => {
@@ -129,6 +148,8 @@ describe("useHomeViewModel", () => {
           makeItem({ runId: "today", sendAt: "2026-12-16T19:00:00.000Z" }),
           makeItem({ runId: "tomorrow", sendAt: "2026-12-17T14:00:00.000Z" }),
           makeItem({ runId: "sat", sendAt: "2026-12-19T14:30:00.000Z" }),
+          // Next Wednesday 9:00 shares today's weekday: say "Next" so it can't read as this morning.
+          makeItem({ runId: "nextWed", sendAt: "2026-12-23T14:00:00.000Z" }),
         ],
       });
       const { result } = renderHook(() => useHomeViewModel());
@@ -137,7 +158,21 @@ describe("useHomeViewModel", () => {
         ["today", "Today 14:00"],
         ["tomorrow", "Tomorrow 9:00"],
         ["sat", "Sat 9:30"],
+        ["nextWed", "Next Wed 9:00"],
       ]);
+    });
+
+    it("shows 10 and says when more are scheduled", () => {
+      const items = Array.from({ length: 11 }, (_, i) => makeItem({ runId: `r${i}` }));
+      comingUp = ok({ timezone: TZ, items });
+      const { result } = renderHook(() => useHomeViewModel());
+      expect(result.current.comingUp.rows).toHaveLength(10);
+      expect(result.current.comingUp.hasMore).toBe(true);
+
+      comingUp = ok({ timezone: TZ, items: items.slice(0, 10) });
+      const { result: exact } = renderHook(() => useHomeViewModel());
+      expect(exact.current.comingUp.rows).toHaveLength(10);
+      expect(exact.current.comingUp.hasMore).toBe(false);
     });
 
     it("names the email and the customer, and says when it's a reminder to the owner", () => {
@@ -173,11 +208,11 @@ describe("useHomeViewModel", () => {
       const { result } = renderHook(() => useHomeViewModel());
       const { paid } = result.current;
 
-      expect(paid.totalLabel).toBe("$6,250");
+      expect(paid.totalLabel).toBe("$6,250.00");
       expect(paid.rows).toEqual([
-        { id: "1", customerName: "Northwind", amountLabel: "$2,400" },
-        { id: "2", customerName: "Pine & Co", amountLabel: "$1,150" },
-        { id: "3", customerName: "Orbit Labs", amountLabel: "$980" },
+        { id: "1", customerName: "Northwind", amountLabel: "$2,400.00" },
+        { id: "2", customerName: "Pine & Co", amountLabel: "$1,150.00" },
+        { id: "3", customerName: "Orbit Labs", amountLabel: "$980.00" },
       ]);
     });
 
@@ -186,7 +221,7 @@ describe("useHomeViewModel", () => {
       wins = ok([makeWin("5", "Harbor Foods", 70_000, "2026-12-01T03:00:00Z")]);
       const { result } = renderHook(() => useHomeViewModel());
       expect(result.current.paid.rows).toEqual([]);
-      expect(result.current.paid.totalLabel).toBe("$0");
+      expect(result.current.paid.totalLabel).toBe("$0.00");
     });
   });
 });
