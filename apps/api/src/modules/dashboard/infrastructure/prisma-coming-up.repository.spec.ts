@@ -199,6 +199,28 @@ describe("PrismaComingUpRepository (integration)", () => {
     expect(result.items.find((i) => i.runId === run)?.emailName).toBe("Reminder 3");
   });
 
+  it("numbers by place among customer emails, ignoring SMS-only steps and repeated positions", async () => {
+    const f = await seed();
+    // Steps 1, 2 (email), 3 (alert), then an SMS-only step and a step sharing its position.
+    await prisma.sequenceStep.create({
+      data: { sequenceId: f.sequenceId, stepOrder: 4, delayDays: 21, channel: "sms", bodyTemplate: "Hi" },
+    });
+    const samePosition = await prisma.sequenceStep.create({
+      data: { sequenceId: f.sequenceId, stepOrder: 4, delayDays: 21, channel: "email", bodyTemplate: "Hi" },
+    });
+    const last = await prisma.sequenceStep.create({
+      data: { sequenceId: f.sequenceId, stepOrder: 5, delayDays: 28, channel: "email", bodyTemplate: "Hi" },
+    });
+    const third = await addRun(prisma, f, { invoiceNumber: "INV-P4", stepId: samePosition.id, status: "active", sendInMs: HOUR_MS });
+    const fourth = await addRun(prisma, f, { invoiceNumber: "INV-P5", stepId: last.id, status: "active", sendInMs: 2 * HOUR_MS });
+
+    const result = await repo.list(f.businessId, UNTIL, 20);
+    const nameOf = (id: string) => result.items.find((i) => i.runId === id)?.emailName;
+
+    expect(nameOf(third)).toBe("Reminder 3");
+    expect(nameOf(fourth)).toBe("Reminder 4");
+  });
+
   it("leaves out runs the worker is holding: disconnected books or an unpaid account", async () => {
     const disconnected = await seed({ connected: false });
     await addRun(prisma, disconnected, { invoiceNumber: "INV-HELD", stepId: disconnected.stepIds.named, status: "active", sendInMs: DAY_MS });
