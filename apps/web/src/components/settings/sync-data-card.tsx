@@ -49,7 +49,7 @@ export function SyncDataCard({
         </div>
 
         {message && (
-          <p className="mt-3 text-sm text-emerald-600 dark:text-emerald-400">
+          <p className="mt-3 text-sm text-success">
             {message}
           </p>
         )}

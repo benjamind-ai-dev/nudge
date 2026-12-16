@@ -9,12 +9,6 @@
    The @theme inline block maps variables onto Tailwind utilities.
 --------------------------------------------------------------------------- */
 
-/* There is no dark theme. Leftover `dark:` classes in components must never
-   fire, so the variant only matches inside a `.dark` element (never present)
-   instead of Tailwind's default prefers-color-scheme media query.
-   TODO(RD-01b): remove the leftover `dark:` classes, then this line. */
-@custom-variant dark (&:where(.dark, .dark *));
-
 :root {
   color-scheme: light;
   --radius: 0.625rem; /* 10px panels; buttons/inputs use radius-md (8px) */
@@ -56,6 +50,7 @@
   --ring: #bccbda;
   --selected: #f3f2ef;
   --field: #ffffff;
+  --overlay: rgba(25, 22, 28, 0.32);
 
   --sidebar: #edf0f3;
   --sidebar-foreground: #5b6673;
@@ -116,6 +111,7 @@
   --color-ring: var(--ring);
   --color-selected: var(--selected);
   --color-field: var(--field);
+  --color-overlay: var(--overlay);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-active: var(--sidebar-active);
@@ -175,7 +171,7 @@
 
 @layer components {
   /* Cards: no lift, no shadow — only the outline warms on hover.
-     (Kept as a class until RD-01b restyles the dashboard cards that use it.) */
+     Only the old dashboard cards use it; RD-08 deletes it with the dashboard. */
   .card-lift {
     transition: border-color 150ms ease;
   }
